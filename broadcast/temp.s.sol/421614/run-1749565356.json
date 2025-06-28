@@ -1,0 +1,50 @@
+{
+  "transactions": [
+    {
+      "hash": "0x0bfb6654961230ac9cf5c95b766a67fc954df58707505a391a41c8bec79ebeb8",
+      "transactionType": "CALL",
+      "contractName": null,
+      "contractAddress": "0x7624b39b2e17f84a7bbab1bb74d1d402eee43c00",
+      "function": "openClaim()",
+      "arguments": [],
+      "transaction": {
+        "from": "0x6ac97c57138bd707680a10a798baf24ace62ae9d",
+        "to": "0x7624b39b2e17f84a7bbab1bb74d1d402eee43c00",
+        "gas": "0x935c",
+        "value": "0x0",
+        "input": "0x293cdbf1",
+        "nonce": "0xf4",
+        "chainId": "0x66eee"
+      },
+      "additionalContracts": [],
+      "isFixedGasLimit": false
+    }
+  ],
+  "receipts": [
+    {
+      "status": "0x1",
+      "cumulativeGasUsed": "0x6ffe",
+      "logs": [],
+      "logsBloom": "0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "type": "0x0",
+      "transactionHash": "0x0bfb6654961230ac9cf5c95b766a67fc954df58707505a391a41c8bec79ebeb8",
+      "transactionIndex": "0x1",
+      "blockHash": "0x5c44838424b06b6d2d4d4dec9808c42516d9fcf124115547b27dd2728d080174",
+      "blockNumber": "0x9a9fe8c",
+      "gasUsed": "0x6ffe",
+      "effectiveGasPrice": "0x5f5e100",
+      "from": "0x6ac97c57138bd707680a10a798baf24ace62ae9d",
+      "to": "0x7624b39b2e17f84a7bbab1bb74d1d402eee43c00",
+      "contractAddress": null,
+      "gasUsedForL1": "0x3",
+      "l1BlockNumber": "0x81fc76",
+      "timeboosted": false
+    }
+  ],
+  "libraries": [],
+  "pending": [],
+  "returns": {},
+  "timestamp": 1749565356,
+  "chain": 421614,
+  "commit": "cf45dd4"
+}

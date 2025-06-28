@@ -69,18 +69,15 @@ contract StakeUnitTest is Test {
 
         uint256 userbalance1 = dai.balanceOf(user1);
         uint256 supportBalance1 = dai.balanceOf(supportWallet);
-        uint256 ownerBalance1 = dai.balanceOf(businessWallet);
         vm.startPrank(user1);
         dai.approve(address(frv), 1e30);
-        frv.stake(700e18, businessWallet);
+        frv.register(user1, businessWallet, 700e18, "Hiiii", Pyramid.PlanType.STAKE);
         vm.stopPrank();
         uint256 userbalance2 = dai.balanceOf(user1);
         uint256 supportBalance2 = dai.balanceOf(supportWallet);
-        uint256 ownerBalance2 = dai.balanceOf(businessWallet);
 
         assertEq(userbalance1 - userbalance2, 700e18);
-        assertEq(supportBalance2 - supportBalance1, (700e18 * 80) / 100);
-        assertEq(ownerBalance2 - ownerBalance1, ((700e18 * 20) / 100) - 7e17);
+        assertEq(supportBalance2 - supportBalance1, 700e18);
 
         vm.warp(block.timestamp + 3 days);
 
@@ -106,16 +103,19 @@ contract StakeUnitTest is Test {
         fundDAI(user1, 5000e18);
         vm.startPrank(user1);
         dai.approve(address(frv), 1e30);
-        frv.stake(5000e18, businessWallet);
+        frv.register(user1, businessWallet, 5000e18, "Hiiii", Pyramid.PlanType.STAKE);
         vm.stopPrank();
 
         vm.prank(businessWallet);
         frv.openClaim();
 
         vm.startPrank(user1);
+        // console.log(block.timestamp);
         vm.warp(block.timestamp + 31 days);
+        // console.log(block.timestamp);
         frv.claimRewards();
         vm.warp(block.timestamp + 31 days);
+        // console.log(block.timestamp);
         frv.claimRewards();
         vm.warp(block.timestamp + 31 days);
         frv.claimRewards();
@@ -176,5 +176,64 @@ contract StakeUnitTest is Test {
         vm.warp(block.timestamp + 31 days);
         vm.expectRevert("Nothing to claim");
         frv.claimRewards();
+    }
+
+    function test_StakeMore() public {
+        fundDAI(user1, 10000e18);
+        vm.startPrank(user1);
+        dai.approve(address(frv), 1e30);
+        frv.register(user1, businessWallet, 5000e18, "Hiiii", Pyramid.PlanType.STAKE);
+        frv.stakeMore(1000e18);
+        vm.stopPrank();
+    }
+
+    function testStakeDistribute() public {
+        fundDAI(user1, 10000e18);
+        vm.startPrank(user1);
+        dai.approve(address(frv), 1e30);
+        frv.register(user1, businessWallet, 5000e18, "Hiiii", Pyramid.PlanType.STAKE);
+        vm.stopPrank();
+
+        uint256 balance1 = dai.balanceOf(user1);
+        fundDAI(user2, 5000e18);
+        vm.startPrank(user2);
+        dai.approve(address(frv), 1e30);
+        frv.register(user2, user1, 1000e18, "Hiiii2", Pyramid.PlanType.STAKE);
+        vm.stopPrank();
+        uint256 balance2 = dai.balanceOf(user1);
+
+        vm.assertEq(balance2 - balance1, 25e18 * 9 / 10);
+    }
+
+    function testClaimAfter2Months() public {
+        fundDAI(user1, 5000e18);
+        vm.startPrank(user1);
+        dai.approve(address(frv), 1e30);
+        frv.register(user1, businessWallet, 5000e18, "Hiiii", Pyramid.PlanType.STAKE);
+        vm.stopPrank();
+
+        vm.prank(businessWallet);
+        frv.openClaim();
+
+        uint256 balance1 = dai.balanceOf(user1);
+        vm.warp(block.timestamp + 61 days);
+        // assertEq(frv.availableRewards(user1), 5000e18 * 2 * 7 / 100);
+        // assertEq(frv.totalAvailableRewards(), 5000e18 * 2 * 7 / 100);
+        vm.prank(user1);
+        frv.claimRewards();
+        // uint256 balance2 = dai.balanceOf(user1);
+        // assertEq(balance2 - balance1, 5000e18 * 2 * 7 / 100);
+
+        // fundDAI(user2, 10000e18);
+        // vm.startPrank(user2);
+        // dai.approve(address(frv), 1e30);
+        // frv.register(user2, businessWallet, 8000e18, "Hiiiii", Pyramid.PlanType.STAKE);
+        // vm.stopPrank();
+
+        // vm.warp(block.timestamp + 61 days);
+        // assertEq(frv.availableRewards(user1), 5000e18 * 2 * 7 / 100);
+        // assertEq(frv.availableRewards(user2), 8000e18 * 2 * 7 / 100);
+
+        // assertEq(frv.totalAvailableRewards(), (5000e18 * 2 * 7 / 100) + (8000e18 * 2 * 7 / 100));
     }
 }

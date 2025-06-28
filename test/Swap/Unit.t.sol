@@ -54,7 +54,7 @@ contract FravashiUnit is Test {
         string memory username = string(abi.encodePacked(user));
         vm.startPrank(user);
         dai.approve(address(frv), FUND_AMOUNT);
-        frv.register(user, businessWallet, ENTR_AMOUNT, username, true);
+        frv.register(user, businessWallet, ENTR_AMOUNT, username, Pyramid.PlanType.TOKEN);
         vm.stopPrank();
     }
 
@@ -63,7 +63,7 @@ contract FravashiUnit is Test {
         string memory username = string(abi.encodePacked(user));
         vm.startPrank(user);
         dai.approve(address(frv), FUND_AMOUNT);
-        frv.register(user, businessWallet, amount, username, true);
+        frv.register(user, businessWallet, amount, username, Pyramid.PlanType.TOKEN);
         vm.stopPrank();
     }
 
@@ -73,7 +73,8 @@ contract FravashiUnit is Test {
         vm.startPrank(user1);
         dai.approve(address(frv), 1e30);
 
-        vm.expectRevert("Only users can swap tokens");
+        frv.getUser(user1);
+        vm.expectRevert("Only users in the TOKEN plan can swap");
         frv.swap(user1, false, 1e18);
         vm.stopPrank();
 
@@ -102,7 +103,7 @@ contract FravashiUnit is Test {
         register(user1);
         vm.assertEq(frv.balanceOf(user1), 0);
         vm.assertEq(frv.price(), 1e14);
-        vm.assertEq(frv.daiLiquidity(), 50e18 +((ENTR_AMOUNT * 5) / 100));
+        vm.assertEq(frv.daiLiquidity(), 50e18 + ((ENTR_AMOUNT * 5) / 100));
         vm.assertEq(frv.totalSupply(), 0);
         vm.assertEq(frv.lockedAmount(user1), (ENTR_AMOUNT * 1e18) / 1e14);
 
@@ -125,7 +126,7 @@ contract FravashiUnit is Test {
         register(user2, 100e18);
         vm.assertEq(frv.balanceOf(user2), 0);
         vm.assertEq(frv.lockedAmount(user2), (100e18 * 1e18) / expectedPrice);
-        uint256 expectedDaiLiq2 = expectedDaiLiq + 5e18 + 5e17;
+        uint256 expectedDaiLiq2 = expectedDaiLiq + 5e18 + 1e18;
         uint256 expectedFrvLiq2 = expectedFrvLiq;
         uint256 expectedPrice2 = (expectedDaiLiq2 * 1e18) / expectedFrvLiq2;
         vm.assertEq(frv.daiLiquidity(), expectedDaiLiq2);
