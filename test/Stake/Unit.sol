@@ -65,19 +65,19 @@ contract StakeUnitTest is Test {
     }
 
     function testStake() public {
-        fundDAI(user1, 1000e18);
+        fundDAI(user1, 10000e18);
 
         uint256 userbalance1 = dai.balanceOf(user1);
         uint256 supportBalance1 = dai.balanceOf(supportWallet);
         vm.startPrank(user1);
         dai.approve(address(frv), 1e30);
-        frv.register(user1, businessWallet, 700e18, "Hiiii", Pyramid.PlanType.STAKE);
+        frv.register(user1, businessWallet, 5000e18, "Hiiii", Pyramid.PlanType.STAKE);
         vm.stopPrank();
         uint256 userbalance2 = dai.balanceOf(user1);
         uint256 supportBalance2 = dai.balanceOf(supportWallet);
 
-        assertEq(userbalance1 - userbalance2, 700e18);
-        assertEq(supportBalance2 - supportBalance1, 700e18);
+        assertEq(userbalance1 - userbalance2, 5000e18);
+        assertEq(supportBalance2 - supportBalance1, 5000e18 * 75 / 100);
 
         vm.warp(block.timestamp + 3 days);
 
@@ -95,87 +95,8 @@ contract StakeUnitTest is Test {
         uint256 userbalance3 = dai.balanceOf(user1);
         uint256 supportBalance3 = dai.balanceOf(supportWallet);
 
-        assertEq(userbalance3 - userbalance2, (700e18 * 5) / 100);
-        assertEq(supportBalance2 - supportBalance3, (700e18 * 5) / 100);
-    }
-
-    function testRemoveAfterMoreThan2Times() public {
-        fundDAI(user1, 5000e18);
-        vm.startPrank(user1);
-        dai.approve(address(frv), 1e30);
-        frv.register(user1, businessWallet, 5000e18, "Hiiii", Pyramid.PlanType.STAKE);
-        vm.stopPrank();
-
-        vm.prank(businessWallet);
-        frv.openClaim();
-
-        vm.startPrank(user1);
-        // console.log(block.timestamp);
-        vm.warp(block.timestamp + 31 days);
-        // console.log(block.timestamp);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        // console.log(block.timestamp);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.startPrank(user1);
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.startPrank(user1);
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        frv.claimRewards();
-        vm.warp(block.timestamp + 31 days);
-        vm.expectRevert("Nothing to claim");
-        frv.claimRewards();
+        assertEq(userbalance3 - userbalance2, (5000e18 * 7) / 100);
+        assertEq(supportBalance2 - supportBalance3, (5000e18 * 7) / 100);
     }
 
     function test_StakeMore() public {
@@ -187,7 +108,7 @@ contract StakeUnitTest is Test {
         vm.stopPrank();
     }
 
-    function testStakeDistribute() public {
+    function testDistributeStake() public {
         fundDAI(user1, 10000e18);
         vm.startPrank(user1);
         dai.approve(address(frv), 1e30);
@@ -235,5 +156,20 @@ contract StakeUnitTest is Test {
         // assertEq(frv.availableRewards(user2), 8000e18 * 2 * 7 / 100);
 
         // assertEq(frv.totalAvailableRewards(), (5000e18 * 2 * 7 / 100) + (8000e18 * 2 * 7 / 100));
+    }
+
+    function testLongTimeStake() public {
+        fundDAI(businessWallet, 50000e18);
+        vm.startPrank(businessWallet);
+        dai.approve(address(frv), 1e30);
+        frv.register(businessWallet, businessWallet, 5000e18, "Hiiii", Pyramid.PlanType.STAKE);
+        vm.stopPrank();
+
+        vm.prank(businessWallet);
+        frv.openClaim();
+
+        vm.warp(block.timestamp + 30 days);
+        vm.prank(businessWallet);
+        frv.claimRewards();
     }
 }

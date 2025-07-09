@@ -11,11 +11,13 @@ contract Deploy is Script {
 
         // 2. Deploy the contract
         // constructor(address initialOwner, address _DAI, address wmatic, address wmaticFeed, address fravashicoinAddress)
-        new Pyramid(
+        Pyramid p = new Pyramid(
             0x6Ac97c57138BD707680A10A798bAf24aCe62Ae9D,
             0x320f0Ed6Fc42b0857e2b598B5DA85103203cf5d3,
             0x6Ac97c57138BD707680A10A798bAf24aCe62Ae9D
         );
+
+        console.log(address(p.pointToken()));
 
         // 3. Stop broadcasting
         vm.stopBroadcast();

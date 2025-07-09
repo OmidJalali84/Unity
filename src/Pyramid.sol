@@ -44,6 +44,9 @@ contract Pyramid is ERC20, Ownable, Pausable {
     struct PlanInfo {
         bool isActive;
         uint256 entryAmount;
+        uint256 unlockedLevels;
+        uint256 totalReward;
+        uint256 credit;
     }
 
     /// @notice Structure to store user details.
@@ -55,16 +58,9 @@ contract Pyramid is ERC20, Ownable, Pausable {
         string referrerUsername;
         address firstDirect;
         uint256 registrationTime;
-        uint256 unlockedLevelsToken; // Unlocked levels for the TOKEN and POINT plans
-        uint256 unlockedLevelsStake; // Unlocked levels for the STAKE plan
-        uint256 registerAmount; // Initial registration amount
         uint256 firstDirectLockAmount;
         uint256 directs;
-        uint256 totalRewardToken;
-        uint256 totalRewardStake;
-        uint256 savedRewardsToken;
-        uint256 savedRewardsStake;
-        uint256 credit;
+        address[] directsAddresses;
         PlanInfo tokenPlan;
         PlanInfo pointPlan;
         PlanInfo stakePlan;
@@ -84,7 +80,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
     IERC20 public immutable dai;
     PointToken public immutable pointToken;
 
-    uint256 public constant LOCK_DURATION = 365 days;
+    uint256 public constant LOCK_DURATION = 2 minutes;
     uint256 public constant TRANSFER_FEE = 1;
     uint256 public constant BUY_FEE = 5;
     uint256 public constant SELL_FEE = 2;
@@ -107,7 +103,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
     uint256 private constant LEVEL4_ENTRANCE_STAKE = 5000e18;
     uint256 private constant LEVEL5_ENTRANCE_STAKE = 10000e18;
 
-    uint256 public constant MONTH_SECONDS = 5 seconds;
+    uint256 public constant MONTH_SECONDS = 29 days;
     uint256 public constant MAX_REWARD_BP = 20000;
     uint256 public rewardRateBP = 1000;
 
@@ -129,6 +125,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
     mapping(string => address) public usernameToAddressMapping;
     mapping(address => Stake[]) internal userStakes;
     mapping(address => uint256) public stakerEarnings;
+    mapping(address => mapping(uint8 => uint256)) public _pending;
 
     // =============================================================
     //                           MODIFIERS
@@ -195,19 +192,18 @@ contract Pyramid is ERC20, Ownable, Pausable {
             referrerUsername: "",
             firstDirect: address(0),
             registrationTime: block.timestamp,
-            unlockedLevelsToken: 20,
-            unlockedLevelsStake: 20,
-            registerAmount: 0,
             firstDirectLockAmount: 0,
             directs: 0,
-            totalRewardToken: 0,
-            totalRewardStake: 0,
-            savedRewardsToken: 0,
-            savedRewardsStake: 0,
-            credit: 0,
-            tokenPlan: PlanInfo({isActive: true, entryAmount: LEVEL5_ENTRANCE}),
-            pointPlan: PlanInfo({isActive: false, entryAmount: 0}),
-            stakePlan: PlanInfo({isActive: false, entryAmount: 0})
+            directsAddresses: new address[](0),
+            tokenPlan: PlanInfo({
+                isActive: true,
+                entryAmount: LEVEL5_ENTRANCE,
+                unlockedLevels: 20,
+                totalReward: 0,
+                credit: 0
+            }),
+            pointPlan: PlanInfo({isActive: false, entryAmount: 0, unlockedLevels: 2, totalReward: 0, credit: 0}),
+            stakePlan: PlanInfo({isActive: false, entryAmount: 0, unlockedLevels: 2, totalReward: 0, credit: 0})
         });
         usernameToAddressMapping["Unity"] = _initialOwner;
         startingDate = block.timestamp;
@@ -386,7 +382,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
             daiLiquidity += fee;
             dai.safeTransferFrom(msg.sender, address(this), amountToTransfer);
 
-            if (userInfo[_referrer].directs == 0) {
+            if (userInfo[_referrer].firstDirect == address(0) || userInfo[_referrer].firstDirect == _user) {
                 userInfo[_referrer].firstDirect = _user;
                 _handleFirstReferralAction(_referrer, registrationAmount, plan);
             } else {
@@ -397,8 +393,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
             user.tokenPlan.entryAmount = registrationAmount;
         } else if (plan == PlanType.POINT) {
             dai.safeTransferFrom(msg.sender, address(this), registrationAmount);
-
-            if (userInfo[_referrer].directs == 0) {
+            if (userInfo[_referrer].firstDirect == address(0) || userInfo[_referrer].firstDirect == _user) {
                 userInfo[_referrer].firstDirect = _user;
                 _handleFirstReferralAction(_referrer, registrationAmount, plan);
             } else {
@@ -412,7 +407,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
             uint256 amountToDistribute = (registrationAmount * 25) / 100;
             dai.safeTransferFrom(msg.sender, supportiveWallet, registrationAmount - amountToDistribute);
             dai.safeTransferFrom(msg.sender, address(this), amountToDistribute);
-            _distributeRewardsStake(msg.sender, _referrer, amountToDistribute);
+            _distributeRewards(msg.sender, _referrer, amountToDistribute, plan);
 
             if (userInfo[_referrer].directs == 0) {
                 userInfo[_referrer].firstDirect = _user;
@@ -429,6 +424,10 @@ contract Pyramid is ERC20, Ownable, Pausable {
             user.stakePlan.entryAmount = registrationAmount;
             stakers.push(_user);
         }
+        uint256 pending = _pending[_user][uint8(plan)];
+        if (pending > 0) {
+            dai.safeTransfer(_user, pending);
+        }
 
         // Initialize user struct if they are new
         if (isNewUser) {
@@ -437,17 +436,24 @@ contract Pyramid is ERC20, Ownable, Pausable {
             user.referrer = _referrer;
             user.referrerUsername = userInfo[_referrer].username;
             user.registrationTime = block.timestamp;
-            user.registerAmount = registrationAmount;
-            user.unlockedLevelsToken = 2;
-            user.unlockedLevelsStake = 2;
             usernameToAddressMapping[username] = _user;
             totalUsers++;
             userAddresses.push(_user);
+            userInfo[_referrer].directsAddresses.push(_user);
+            userInfo[_referrer].directs++;
         }
 
-        userInfo[_referrer].directs++;
-        userInfo[_referrer].unlockedLevelsToken = _getUnlockedLevels(_referrer, PlanType.TOKEN);
-        userInfo[_referrer].unlockedLevelsStake = _getUnlockedLevels(_referrer, PlanType.STAKE);
+        userInfo[_user].tokenPlan.unlockedLevels = _getUnlockedLevels(_user, PlanType.TOKEN);
+        userInfo[_user].pointPlan.unlockedLevels = _getUnlockedLevels(_user, PlanType.POINT);
+        userInfo[_user].stakePlan.unlockedLevels = _getUnlockedLevels(_user, PlanType.STAKE);
+
+        if (plan == PlanType.TOKEN) {
+            userInfo[_referrer].tokenPlan.unlockedLevels = _getUnlockedLevels(_referrer, PlanType.TOKEN);
+        } else if (plan == PlanType.POINT) {
+            userInfo[_referrer].pointPlan.unlockedLevels = _getUnlockedLevels(_referrer, PlanType.POINT);
+        } else {
+            userInfo[_referrer].stakePlan.unlockedLevels = _getUnlockedLevels(_referrer, PlanType.STAKE);
+        }
 
         emit Register(_user, _referrer, registrationAmount, username, plan);
     }
@@ -475,7 +481,11 @@ contract Pyramid is ERC20, Ownable, Pausable {
             revert("Use stakeMore() for STAKE plan upgrades");
         }
 
-        user.unlockedLevelsToken = _getUnlockedLevels(msg.sender, PlanType.TOKEN);
+        if (planToUpgrade == PlanType.TOKEN) {
+            userInfo[msg.sender].tokenPlan.unlockedLevels = _getUnlockedLevels(msg.sender, PlanType.TOKEN);
+        } else {
+            userInfo[msg.sender].pointPlan.unlockedLevels = _getUnlockedLevels(msg.sender, PlanType.POINT);
+        }
         _processReferrerReward(user, upgradeAmount, planToUpgrade);
 
         emit UpgradePlan(msg.sender, upgradeAmount, planToUpgrade);
@@ -503,20 +513,20 @@ contract Pyramid is ERC20, Ownable, Pausable {
         User storage user = userInfo[msg.sender];
         require(user.stakePlan.isActive, "Not registered in STAKE plan");
 
-        uint256 stakeCredit = user.credit;
+        uint256 stakeCredit = user.stakePlan.credit;
         if (stakeCredit < daiAmount) {
             dai.safeTransferFrom(msg.sender, address(this), daiAmount - stakeCredit);
-            user.credit = 0;
+            user.stakePlan.credit = 0;
         } else {
-            user.credit -= daiAmount;
+            user.stakePlan.credit -= daiAmount;
         }
         uint256 amountToDistribute = (daiAmount * 25) / 100;
         dai.safeTransfer(supportiveWallet, daiAmount - amountToDistribute);
 
         user.stakePlan.entryAmount += daiAmount;
-        user.unlockedLevelsStake = _getUnlockedLevels(msg.sender, PlanType.STAKE);
+        user.stakePlan.unlockedLevels = _getUnlockedLevels(msg.sender, PlanType.STAKE);
 
-        _distributeRewardsStake(msg.sender, user.referrer, amountToDistribute);
+        _distributeRewards(msg.sender, user.referrer, amountToDistribute, PlanType.STAKE);
 
         userStakes[msg.sender].push(
             Stake({amount: daiAmount, startTimestamp: block.timestamp, lastClaim: block.timestamp, rewardClaimed: 0})
@@ -588,23 +598,51 @@ contract Pyramid is ERC20, Ownable, Pausable {
     // =============================================================
 
     function _handleFirstReferralAction(address referrerAddr, uint256 amount, PlanType plan) internal {
-        uint256 referrerEntryAmount = (plan == PlanType.TOKEN || plan == PlanType.POINT)
-            ? userInfo[referrerAddr].tokenPlan.entryAmount
-            : userInfo[referrerAddr].stakePlan.entryAmount;
+        User storage referrer = userInfo[referrerAddr];
 
-        if (referrerEntryAmount >= amount) {
-            uint256 ownerShare = amount * (plan == PlanType.TOKEN ? 10 : 30) / 100;
-            dai.safeTransfer(owner(), ownerShare);
-            dai.safeTransfer(referrerAddr, amount - ownerShare);
-            userInfo[referrerAddr].totalRewardToken += (amount - ownerShare);
+        if (plan == PlanType.TOKEN) {
+            uint256 referrerEntryAmount = userInfo[referrerAddr].tokenPlan.entryAmount;
+
+            if (!referrer.tokenPlan.isActive) {
+                uint256 ownerShare = amount * 10 / 100;
+                dai.safeTransfer(owner(), ownerShare);
+                _pending[referrerAddr][uint8(plan)] += (amount - ownerShare);
+                _tryActivate(referrer, plan);
+            } else if (referrerEntryAmount >= amount) {
+                uint256 ownerShare = amount * 10 / 100;
+                dai.safeTransfer(owner(), ownerShare);
+                dai.safeTransfer(referrerAddr, amount - ownerShare);
+                userInfo[referrerAddr].tokenPlan.totalReward += (amount - ownerShare);
+            } else {
+                uint256 ownerShare1 = referrerEntryAmount * 10 / 100;
+                dai.safeTransfer(referrerAddr, referrerEntryAmount - ownerShare1);
+                userInfo[referrerAddr].tokenPlan.totalReward += (referrerEntryAmount - ownerShare1);
+                uint256 diff = (amount - referrerEntryAmount);
+                uint256 ownerShare2 = diff * 10 / 100;
+                dai.safeTransfer(owner(), ownerShare1 + ownerShare2);
+                userInfo[referrerAddr].firstDirectLockAmount += (diff - ownerShare2);
+            }
         } else {
-            uint256 ownerShare1 = referrerEntryAmount * (plan == PlanType.TOKEN ? 10 : 30) / 100;
-            dai.safeTransfer(referrerAddr, referrerEntryAmount - ownerShare1);
-            userInfo[referrerAddr].totalRewardToken += (referrerEntryAmount - ownerShare1);
-            uint256 diff = (amount - referrerEntryAmount);
-            uint256 ownerShare2 = diff * (plan == PlanType.TOKEN ? 10 : 30) / 100;
-            dai.safeTransfer(owner(), ownerShare1 + ownerShare2);
-            userInfo[referrerAddr].firstDirectLockAmount += (diff - ownerShare2);
+            uint256 referrerEntryAmount = userInfo[referrerAddr].pointPlan.entryAmount;
+            if (!referrer.pointPlan.isActive) {
+                uint256 ownerShare = amount * 30 / 100;
+                dai.safeTransfer(owner(), ownerShare);
+                _pending[referrerAddr][uint8(plan)] += (amount - ownerShare);
+                _tryActivate(referrer, plan);
+            } else if (referrerEntryAmount >= amount) {
+                uint256 ownerShare = amount * 30 / 100;
+                dai.safeTransfer(owner(), ownerShare);
+                dai.safeTransfer(referrerAddr, amount - ownerShare);
+                userInfo[referrerAddr].pointPlan.totalReward += (amount - ownerShare);
+            } else {
+                uint256 ownerShare1 = referrerEntryAmount * 30 / 100;
+                dai.safeTransfer(referrerAddr, referrerEntryAmount - ownerShare1);
+                userInfo[referrerAddr].pointPlan.totalReward += (referrerEntryAmount - ownerShare1);
+                uint256 diff = (amount - referrerEntryAmount);
+                uint256 ownerShare2 = diff * 30 / 100;
+                dai.safeTransfer(owner(), ownerShare1 + ownerShare2);
+                userInfo[referrerAddr].firstDirectLockAmount += (diff - ownerShare2);
+            }
         }
     }
 
@@ -614,30 +652,67 @@ contract Pyramid is ERC20, Ownable, Pausable {
         uint256 amountToUpgrade,
         PlanType plan
     ) internal {
-        User storage referrer = userInfo[referrerAddr];
-        uint256 userEntryAmount = (plan == PlanType.TOKEN) ? user.tokenPlan.entryAmount : user.pointPlan.entryAmount;
-        uint256 referrerEntryAmount =
-            (plan == PlanType.TOKEN) ? referrer.tokenPlan.entryAmount : referrer.pointPlan.entryAmount;
+        if (plan == PlanType.TOKEN) {
+            User storage referrer = userInfo[referrerAddr];
+            uint256 userEntryAmount = user.tokenPlan.entryAmount;
+            uint256 referrerEntryAmount = referrer.tokenPlan.entryAmount;
 
-        if (referrerEntryAmount >= userEntryAmount) {
-            uint256 ownerShare = amountToUpgrade * (plan == PlanType.TOKEN ? 10 : 30) / 100;
-            dai.safeTransfer(referrer.userAddress, amountToUpgrade - ownerShare);
-            dai.safeTransfer(owner(), ownerShare);
-            referrer.totalRewardToken += (amountToUpgrade - ownerShare);
-        } else {
-            if (userEntryAmount - amountToUpgrade >= referrerEntryAmount) {
-                uint256 ownerShare = amountToUpgrade * (plan == PlanType.TOKEN ? 10 : 30) / 100;
+            if (!referrer.tokenPlan.isActive) {
+                uint256 ownerShare = amountToUpgrade * 10 / 100;
                 dai.safeTransfer(owner(), ownerShare);
-                referrer.firstDirectLockAmount += (amountToUpgrade - ownerShare);
+                _pending[referrerAddr][uint8(plan)] += amountToUpgrade - ownerShare;
+                _tryActivate(referrer, plan);
+            } else if (referrerEntryAmount >= userEntryAmount) {
+                uint256 ownerShare = amountToUpgrade * 10 / 100;
+                dai.safeTransfer(referrer.userAddress, amountToUpgrade - ownerShare);
+                dai.safeTransfer(owner(), ownerShare);
+                referrer.tokenPlan.unlockedLevels += (amountToUpgrade - ownerShare);
             } else {
-                uint256 diff = userEntryAmount - referrerEntryAmount;
-                uint256 amountToSend = amountToUpgrade - diff;
-                uint256 ownerShare1 = amountToSend * (plan == PlanType.TOKEN ? 10 : 30) / 100;
-                uint256 ownerShare2 = diff * (plan == PlanType.TOKEN ? 10 : 30) / 100;
-                dai.safeTransfer(referrer.userAddress, amountToSend - ownerShare1);
-                dai.safeTransfer(owner(), ownerShare1 + ownerShare2);
-                referrer.totalRewardToken += amountToSend - ownerShare1;
-                referrer.firstDirectLockAmount += (diff - ownerShare2);
+                if (userEntryAmount - amountToUpgrade >= referrerEntryAmount) {
+                    uint256 ownerShare = amountToUpgrade * 10 / 100;
+                    dai.safeTransfer(owner(), ownerShare);
+                    referrer.firstDirectLockAmount += (amountToUpgrade - ownerShare);
+                } else {
+                    uint256 diff = userEntryAmount - referrerEntryAmount;
+                    uint256 amountToSend = amountToUpgrade - diff;
+                    uint256 ownerShare1 = amountToSend * 10 / 100;
+                    uint256 ownerShare2 = diff * 10 / 100;
+                    dai.safeTransfer(referrer.userAddress, amountToSend - ownerShare1);
+                    dai.safeTransfer(owner(), ownerShare1 + ownerShare2);
+                    referrer.tokenPlan.unlockedLevels += amountToSend - ownerShare1;
+                    referrer.firstDirectLockAmount += (diff - ownerShare2);
+                }
+            }
+        } else {
+            User storage referrer = userInfo[referrerAddr];
+            uint256 userEntryAmount = user.pointPlan.entryAmount;
+            uint256 referrerEntryAmount = referrer.pointPlan.entryAmount;
+
+            if (!referrer.pointPlan.isActive) {
+                uint256 ownerShare = amountToUpgrade * 30 / 100;
+                dai.safeTransfer(owner(), ownerShare);
+                _pending[referrerAddr][uint8(plan)] += amountToUpgrade - ownerShare;
+                _tryActivate(referrer, plan);
+            } else if (referrerEntryAmount >= userEntryAmount) {
+                uint256 ownerShare = amountToUpgrade * 30 / 100;
+                dai.safeTransfer(referrer.userAddress, amountToUpgrade - ownerShare);
+                dai.safeTransfer(owner(), ownerShare);
+                referrer.pointPlan.unlockedLevels += (amountToUpgrade - ownerShare);
+            } else {
+                if (userEntryAmount - amountToUpgrade >= referrerEntryAmount) {
+                    uint256 ownerShare = amountToUpgrade * 30 / 100;
+                    dai.safeTransfer(owner(), ownerShare);
+                    referrer.firstDirectLockAmount += (amountToUpgrade - ownerShare);
+                } else {
+                    uint256 diff = userEntryAmount - referrerEntryAmount;
+                    uint256 amountToSend = amountToUpgrade - diff;
+                    uint256 ownerShare1 = amountToSend * 30 / 100;
+                    uint256 ownerShare2 = diff * 30 / 100;
+                    dai.safeTransfer(referrer.userAddress, amountToSend - ownerShare1);
+                    dai.safeTransfer(owner(), ownerShare1 + ownerShare2);
+                    referrer.pointPlan.unlockedLevels += amountToSend - ownerShare1;
+                    referrer.firstDirectLockAmount += (diff - ownerShare2);
+                }
             }
         }
     }
@@ -648,15 +723,20 @@ contract Pyramid is ERC20, Ownable, Pausable {
         uint256 totalTrasfered;
         for (uint256 i = 0; i < 20; i++) {
             if (currentReferrerAddr == address(0) || currentUserAddr == owner()) break;
-
             User storage referrer = userInfo[currentReferrerAddr];
 
-            if (!referrer.tokenPlan.isActive && !referrer.pointPlan.isActive) {
-                referrer.savedRewardsToken += _transferReward(currentReferrerAddr, amount, i, plan);
-            }
-
-            if (referrer.unlockedLevelsToken >= i + 1) {
-                totalTrasfered += _transferReward(currentReferrerAddr, amount, i, plan);
+            if (plan == PlanType.TOKEN) {
+                if (referrer.tokenPlan.unlockedLevels >= i + 1) {
+                    totalTrasfered += _transferReward(currentReferrerAddr, amount, i, plan);
+                }
+            } else if (plan == PlanType.POINT) {
+                if (referrer.pointPlan.unlockedLevels >= i + 1) {
+                    totalTrasfered += _transferReward(currentReferrerAddr, amount, i, plan);
+                }
+            } else {
+                if (referrer.stakePlan.unlockedLevels >= i + 1) {
+                    totalTrasfered += _transferReward(currentReferrerAddr, amount, i, plan);
+                }
             }
 
             currentUserAddr = currentReferrerAddr;
@@ -667,40 +747,82 @@ contract Pyramid is ERC20, Ownable, Pausable {
         }
     }
 
-    function _distributeRewardsStake(address currentUserAddr, address currentReferrerAddr, uint256 amount) internal {
-        uint256 totalTrasfered;
-        for (uint256 i = 0; i < 20; i++) {
-            if (currentReferrerAddr == address(0) || currentReferrerAddr == owner()) break;
-
-            User storage referrer = userInfo[currentReferrerAddr];
-            uint256 totalReward = referrer.totalRewardStake;
-            uint256 totalStaked = referrer.stakePlan.entryAmount;
-
-            if (referrer.unlockedLevelsStake >= i + 1 && totalReward <= totalStaked * 3) {
-                totalTrasfered += _transferReward(currentReferrerAddr, amount, i, PlanType.STAKE);
-            }
-
-            currentUserAddr = currentReferrerAddr;
-            currentReferrerAddr = referrer.referrer;
-        }
-        if (amount > totalTrasfered) {
-            dai.transfer(supportiveWallet, amount - totalTrasfered);
-        }
-    }
-
     function _transferReward(address receiver, uint256 amount, uint256 level, PlanType plan)
         internal
         returns (uint256)
     {
-        (uint256 amountToSend, uint256 amountToProvideLiquidity, uint256 credit) =
-            _calculateRewardAmounts(amount, level, plan);
-        dai.safeTransfer(receiver, amountToSend);
-        if (amountToProvideLiquidity > 0) {
-            daiLiquidity += amountToProvideLiquidity;
+        (uint256 toSend, uint256 toLiquify, uint256 toCredit) = _calculateRewardAmounts(amount, level, plan);
+
+        User storage u = userInfo[receiver];
+
+        // ───────────────────────────────────────────────────────────
+        // if the receiver is ALREADY in this plan we behave exactly
+        // as before; otherwise we keep the whole amount for him
+        // ───────────────────────────────────────────────────────────
+        bool active = (plan == PlanType.TOKEN && u.tokenPlan.isActive)
+            || (plan == PlanType.POINT && u.pointPlan.isActive) || (plan == PlanType.STAKE && u.stakePlan.isActive);
+
+        if (active) {
+            dai.safeTransfer(receiver, toSend);
+        } else {
+            _pending[receiver][uint8(plan)] += toSend;
+            // try to switch the plan on if threshold reached
+            _tryActivate(u, plan);
         }
-        userInfo[receiver].credit += credit;
-        userInfo[receiver].totalRewardToken += amountToSend;
-        return amountToSend + amountToProvideLiquidity + credit;
+
+        if (toLiquify > 0) {
+            daiLiquidity += toLiquify;
+        }
+
+        if (plan == PlanType.STAKE) {
+            u.stakePlan.totalReward += toSend;
+            u.stakePlan.credit += toCredit;
+        } else if (plan == PlanType.TOKEN) {
+            u.tokenPlan.totalReward += toSend;
+            u.tokenPlan.credit += toCredit;
+        } else {
+            u.pointPlan.totalReward += toSend;
+            u.pointPlan.credit += toCredit;
+        }
+
+        return toSend + toLiquify + toCredit;
+    }
+
+    function _tryActivate(User storage u, PlanType plan) private {
+        if (plan == PlanType.TOKEN && u.tokenPlan.isActive) return;
+        if (plan == PlanType.POINT && u.pointPlan.isActive) return;
+        if (plan == PlanType.STAKE && u.stakePlan.isActive) return;
+
+        uint256 need = _level1Entrance(plan);
+        uint256 kept = _pending[u.userAddress][uint8(plan)];
+
+        if (kept < need) return; // still not enough
+        dai.safeTransfer(u.userAddress, need);
+
+        if (plan == PlanType.TOKEN) {
+            u.tokenPlan.isActive = true;
+            u.tokenPlan.entryAmount = need;
+            u.tokenPlan.credit = kept - need;
+            u.tokenPlan.totalReward += need;
+            _mintTokenEquivalent(u.userAddress, need, price()); // lock UNITY for a year
+        } else if (plan == PlanType.POINT) {
+            u.pointPlan.isActive = true;
+            u.pointPlan.entryAmount = need;
+            u.pointPlan.credit = kept - need;
+            u.pointPlan.totalReward += need;
+            _mintPointTokens(u.userAddress, need);
+        } else {
+            u.stakePlan.isActive = true;
+            u.stakePlan.entryAmount = need;
+            u.stakePlan.credit = kept - need;
+            u.stakePlan.totalReward += need;
+            userStakes[u.userAddress].push(
+                Stake({amount: need, startTimestamp: block.timestamp, lastClaim: block.timestamp, rewardClaimed: 0})
+            );
+            stakers.push(u.userAddress);
+        }
+
+        _pending[u.userAddress][uint8(plan)] = 0;
     }
 
     function _calculateRewardAmounts(uint256 amount, uint256 level, PlanType plan)
@@ -715,9 +837,9 @@ contract Pyramid is ERC20, Ownable, Pausable {
             liquidity = (amountOwned * 10) / 100;
             credit = (amountOwned * 10) / 100;
         } else if (plan == PlanType.POINT) {
-            send = (amountOwned * 95) / 100;
+            send = (amountOwned * 90) / 100;
             liquidity = 0;
-            credit = (amountOwned * 5) / 100;
+            credit = (amountOwned * 10) / 100;
         } else {
             // STAKE
             send = (amountOwned * 90) / 100;
@@ -741,15 +863,6 @@ contract Pyramid is ERC20, Ownable, Pausable {
         } else {
             return 0;
         }
-    }
-
-    /// @notice Transfers remaining rewards to the owner.
-    function _transferRemainingRewards(uint256 index, uint256 amount) internal {
-        uint256 remainingRewards = 0;
-        for (; index < 20; index++) {
-            remainingRewards += (amount * rewardPercentages[index]) / 100;
-        }
-        dai.safeTransfer(owner(), remainingRewards);
     }
 
     /// @notice Mints FRV tokens equivalent to the provided dai amount.
@@ -786,12 +899,26 @@ contract Pyramid is ERC20, Ownable, Pausable {
                     ? levelThresholds[4]
                     : (directs == 3 ? levelThresholds[3] : (directs == 2 ? levelThresholds[2] : levelThresholds[1]));
             }
+        } else if (plan == PlanType.TOKEN) {
+            // TOKEN and POINT plans share the same level logic
+            uint256 amount = user.tokenPlan.entryAmount;
+            if (!user.tokenPlan.isActive || directs == 0 || amount < LEVEL2_ENTRANCE) {
+                return levelThresholds[0];
+            }
+            if (amount < LEVEL3_ENTRANCE) return levelThresholds[1];
+            if (amount < LEVEL4_ENTRANCE) return (directs >= 2) ? levelThresholds[2] : levelThresholds[1];
+            if (amount < LEVEL5_ENTRANCE) {
+                return (directs >= 3) ? levelThresholds[3] : (directs == 2 ? levelThresholds[2] : levelThresholds[1]);
+            }
+            if (amount >= LEVEL5_ENTRANCE) {
+                return (directs >= 4)
+                    ? levelThresholds[4]
+                    : (directs == 3 ? levelThresholds[3] : (directs == 2 ? levelThresholds[2] : levelThresholds[1]));
+            }
         } else {
             // TOKEN and POINT plans share the same level logic
-            uint256 amount = user.tokenPlan.entryAmount > user.pointPlan.entryAmount
-                ? user.tokenPlan.entryAmount
-                : user.pointPlan.entryAmount;
-            if ((!user.tokenPlan.isActive && !user.pointPlan.isActive) || directs == 0 || amount < LEVEL2_ENTRANCE) {
+            uint256 amount = user.pointPlan.entryAmount;
+            if (!user.pointPlan.isActive || directs == 0 || amount < LEVEL2_ENTRANCE) {
                 return levelThresholds[0];
             }
             if (amount < LEVEL3_ENTRANCE) return levelThresholds[1];
@@ -815,17 +942,24 @@ contract Pyramid is ERC20, Ownable, Pausable {
     function _processUpgradePayment(User storage user, uint256 upgradeAmount, uint256 priceBeforeAction, PlanType plan)
         internal
     {
-        uint256 amountWithFee = (upgradeAmount * (DIVIDE + REGISTRATION_FEE)) / DIVIDE;
-        uint256 fee = (upgradeAmount * REGISTRATION_FEE) / DIVIDE;
+        uint256 amountWithFee = upgradeAmount;
+        uint256 fee = 0;
         if (plan == PlanType.TOKEN) {
+            fee = (upgradeAmount * REGISTRATION_FEE) / DIVIDE;
+            amountWithFee += fee;
             daiLiquidity += fee;
         }
 
         if (amountWithFee > user.firstDirectLockAmount) {
             uint256 diff = amountWithFee - user.firstDirectLockAmount;
-            if (diff > user.credit) {
-                uint256 amountToTransfer = diff - user.credit;
-                user.credit = 0;
+            uint256 credit = plan == PlanType.TOKEN ? user.tokenPlan.credit : user.pointPlan.credit;
+            if (diff > credit) {
+                uint256 amountToTransfer = diff - credit;
+                if (plan == PlanType.TOKEN) {
+                    user.tokenPlan.credit = 0;
+                } else {
+                    user.pointPlan.credit = 0;
+                }
 
                 if (amountToTransfer > fee) {
                     if (plan == PlanType.TOKEN) {
@@ -836,7 +970,11 @@ contract Pyramid is ERC20, Ownable, Pausable {
                 }
                 dai.safeTransferFrom(user.userAddress, address(this), amountToTransfer);
             } else {
-                user.credit -= diff;
+                if (plan == PlanType.TOKEN) {
+                    user.tokenPlan.credit -= diff;
+                } else {
+                    user.pointPlan.credit -= diff;
+                }
             }
             user.firstDirectLockAmount = 0;
         } else {
@@ -848,7 +986,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
         if (userInfo[user.referrer].firstDirect == user.userAddress) {
             _handleFirstReferralUpgrade(user, user.referrer, upgradeAmount, plan);
         } else {
-            _distributeRewards(msg.sender, user.referrer, upgradeAmount, plan);
+            _distributeRewards(user.userAddress, user.referrer, upgradeAmount, plan);
         }
     }
 
@@ -893,8 +1031,11 @@ contract Pyramid is ERC20, Ownable, Pausable {
             Stake memory s = stakes[i];
             uint256 elapsed = block.timestamp - s.lastClaim;
             uint256 periods = elapsed / MONTH_SECONDS;
-            if (periods > 0) {
-                total += _calculateRewardStake(s.amount) * periods;
+            uint256 interest = _calculateRewardStake(s.amount) * periods;
+            if (interest + s.rewardClaimed > s.amount * 2) {
+                total += s.amount * 2 - s.rewardClaimed;
+            } else {
+                total += interest;
             }
         }
         return total;
@@ -907,17 +1048,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
         // assuming you have: address[] public stakers;
         for (uint256 j = 0; j < stakers.length; ++j) {
             address user = stakers[j];
-            Stake[] storage stakes = userStakes[user];
-
-            for (uint256 i = 0; i < stakes.length; ++i) {
-                Stake memory s = stakes[i];
-                uint256 elapsed = block.timestamp - s.lastClaim;
-                uint256 periods = elapsed / MONTH_SECONDS;
-
-                if (periods > 0) {
-                    grandTotal += _calculateRewardStake(s.amount) * periods;
-                }
-            }
+            grandTotal += availableRewards(user);
         }
 
         return grandTotal;
@@ -925,6 +1056,72 @@ contract Pyramid is ERC20, Ownable, Pausable {
 
     function getUserStakes(address user) public view returns (Stake[] memory) {
         return userStakes[user];
+    }
+
+    function _level1Entrance(PlanType plan) private view returns (uint256) {
+        if (plan == PlanType.STAKE) return LEVEL1_ENTRANCE_STAKE;
+        return LEVEL1_ENTRANCE; // TOKEN or POINT
+    }
+
+    /// @notice Sum down‐line entryAmounts separately for each plan (BFS, iterative)
+    function sumDownlineByPlan(address _user)
+        external
+        view
+        returns (
+            uint256 tokenValume,
+            uint256 pointValume,
+            uint256 stakeValume,
+            uint256 tokenMembers,
+            uint256 pointMembers,
+            uint256 stakeMembers,
+            uint256 members
+        )
+    {
+        // 1) Initialize a dynamic queue in memory with the first‑level directs
+        address[] memory initial = userInfo[_user].directsAddresses;
+        // We'll grow `queue` as we go
+        address[] memory queue = initial;
+        uint256 head = 0;
+
+        // 2) Process until we've visited every queued address
+        while (head < queue.length) {
+            address current = queue[head++];
+            User storage u = userInfo[current];
+
+            // 3) Accumulate this node’s three plan entryAmounts
+            tokenValume += u.tokenPlan.entryAmount;
+            pointValume += u.pointPlan.entryAmount;
+            stakeValume += u.stakePlan.entryAmount;
+            members++;
+            if (u.tokenPlan.isActive) {
+                tokenMembers++;
+            }
+            if (u.pointPlan.isActive) {
+                pointMembers++;
+            }
+            if (u.stakePlan.isActive) {
+                stakeMembers++;
+            }
+
+            // 4) Grab its children and append them to `queue`
+            address[] storage kids = u.directsAddresses;
+            uint256 oldLen = queue.length;
+            uint256 newLen = oldLen + kids.length;
+            address[] memory expanded = new address[](newLen);
+
+            // copy over the existing queue
+            for (uint256 i = 0; i < oldLen; i++) {
+                expanded[i] = queue[i];
+            }
+            // append the new kids
+            for (uint256 j = 0; j < kids.length; j++) {
+                expanded[oldLen + j] = kids[j];
+            }
+
+            queue = expanded;
+        }
+
+        // return the three independent sums
     }
 
     // =============================================================

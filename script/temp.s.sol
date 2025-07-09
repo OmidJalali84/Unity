@@ -14,7 +14,7 @@ contract Deploy is Script {
         vm.startBroadcast();
 
         IERC20 dai = IERC20(0x320f0Ed6Fc42b0857e2b598B5DA85103203cf5d3);
-        dai.approve(0x7624B39b2e17F84A7bbaB1BB74D1D402eEe43c00, 1e50);
+        dai.approve(0x3Fc28ff6BB78acB702DF816D88525a85e6c7a7E0, 1e50);
         // IPyramid pyramid = IPyramid(0x7624B39b2e17F84A7bbaB1BB74D1D402eEe43c00);
         // pyramid.openClaim();
         vm.stopBroadcast();
