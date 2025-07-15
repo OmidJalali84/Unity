@@ -3,11 +3,11 @@ pragma solidity 0.8.22;
 
 import {Test} from "forge-std/Test.sol";
 import {console} from "forge-std/console.sol";
-import {Pyramid} from "../../src/Pyramid.sol";
+import {Unity} from "../../src/Unity.sol";
 import {DAI} from "../mocks/DAI.sol";
 
 contract FravashiUnit is Test {
-    Pyramid frv;
+    Unity frv;
     DAI dai;
     address defi;
 
@@ -29,7 +29,7 @@ contract FravashiUnit is Test {
 
         fundDAI(businessWallet, 50e18);
 
-        frv = new Pyramid(businessWallet, address(dai), supportWallet);
+        frv = new Unity(businessWallet, address(dai), supportWallet);
         vm.prank(daiHolder);
         dai.approve(address(frv), type(uint256).max);
 
@@ -54,7 +54,7 @@ contract FravashiUnit is Test {
         string memory username = string(abi.encodePacked(user));
         vm.startPrank(user);
         dai.approve(address(frv), FUND_AMOUNT);
-        frv.register(user, businessWallet, ENTR_AMOUNT, username, Pyramid.PlanType.TOKEN);
+        frv.register(user, businessWallet, ENTR_AMOUNT, username, Unity.PlanType.UNITY);
         vm.stopPrank();
     }
 
@@ -63,7 +63,7 @@ contract FravashiUnit is Test {
         string memory username = string(abi.encodePacked(user));
         vm.startPrank(user);
         dai.approve(address(frv), FUND_AMOUNT);
-        frv.register(user, businessWallet, amount, username, Pyramid.PlanType.TOKEN);
+        frv.register(user, businessWallet, amount, username, Unity.PlanType.UNITY);
         vm.stopPrank();
     }
 
@@ -74,7 +74,7 @@ contract FravashiUnit is Test {
         dai.approve(address(frv), 1e30);
 
         frv.getUser(user1);
-        vm.expectRevert("Only users in the TOKEN plan can swap");
+        vm.expectRevert("Only users in the UNITY plan can swap");
         frv.swap(user1, false, 1e18);
         vm.stopPrank();
 

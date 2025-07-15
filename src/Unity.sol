@@ -4,11 +4,11 @@ pragma solidity 0.8.22;
 import {ERC20, IERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {PointToken} from "./PointToken.sol";
+import {UnirxToken} from "./UnirxToken.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {console} from "forge-std/console.sol";
 
-contract Pyramid is ERC20, Ownable, Pausable {
+contract Unity is ERC20, Ownable, Pausable {
     using SafeERC20 for IERC20;
 
     // =============================================================
@@ -16,11 +16,11 @@ contract Pyramid is ERC20, Ownable, Pausable {
     // =============================================================
 
     event SwapOpened(uint256 time);
-    event Swap(bool isFRVToDAI, address caller, address receiver, uint256 inputAmount, uint256 outputAmount);
+    event Swap(bool isUnityToDAI, address caller, address receiver, uint256 inputAmount, uint256 outputAmount);
     event Register(address indexed user, address indexed referrer, uint256 amount, string username, PlanType plan);
     event UpgradePlan(address indexed user, uint256 amount, PlanType plan);
     event AddLiquidity(address provider, uint256 amount);
-    event WithdrawTokens(address indexed user, uint256 amount);
+    event WithdrawUnity(address indexed user, uint256 amount);
     event RewardClaimed(address indexed user, uint256 amount);
 
     // =============================================================
@@ -35,8 +35,8 @@ contract Pyramid is ERC20, Ownable, Pausable {
 
     /// @notice Enum to identify the plan type in function calls.
     enum PlanType {
-        TOKEN,
-        POINT,
+        UNITY,
+        UNIRX,
         STAKE
     }
 
@@ -61,8 +61,8 @@ contract Pyramid is ERC20, Ownable, Pausable {
         uint256 firstDirectLockAmount;
         uint256 directs;
         address[] directsAddresses;
-        PlanInfo tokenPlan;
-        PlanInfo pointPlan;
+        PlanInfo unityPlan;
+        PlanInfo unirxPlan;
         PlanInfo stakePlan;
     }
 
@@ -78,9 +78,9 @@ contract Pyramid is ERC20, Ownable, Pausable {
     // =============================================================
 
     IERC20 public immutable dai;
-    PointToken public immutable pointToken;
+    UnirxToken public immutable unirxToken;
 
-    uint256 public constant LOCK_DURATION = 2 minutes;
+    uint256 public constant LOCK_DURATION = 365 days;
     uint256 public constant TRANSFER_FEE = 1;
     uint256 public constant BUY_FEE = 5;
     uint256 public constant SELL_FEE = 2;
@@ -91,23 +91,24 @@ contract Pyramid is ERC20, Ownable, Pausable {
     uint256 public constant PRICE_DECIMALS = 1e18;
     uint256 public daiLiquidity;
 
-    uint256 private LEVEL1_ENTRANCE = 10e18;
+    uint256 public LEVEL1_ENTRANCE = 1e18;
     uint256 private constant LEVEL2_ENTRANCE = 50e18;
-    uint256 private constant LEVEL3_ENTRANCE = 100e18;
-    uint256 private constant LEVEL4_ENTRANCE = 300e18;
-    uint256 private constant LEVEL5_ENTRANCE = 500e18;
+    uint256 private constant LEVEL3_ENTRANCE = 150e18;
+    uint256 private constant LEVEL4_ENTRANCE = 500e18;
 
-    uint256 private LEVEL1_ENTRANCE_STAKE = 50e18;
+    uint256 public LEVEL1_ENTRANCE_STAKE = 50e18;
     uint256 private constant LEVEL2_ENTRANCE_STAKE = 500e18;
     uint256 private constant LEVEL3_ENTRANCE_STAKE = 1000e18;
     uint256 private constant LEVEL4_ENTRANCE_STAKE = 5000e18;
     uint256 private constant LEVEL5_ENTRANCE_STAKE = 10000e18;
 
-    uint256 public constant MONTH_SECONDS = 29 days;
+    uint256 public constant MONTH_SECONDS = 2 minutes;
     uint256 public constant MAX_REWARD_BP = 20000;
     uint256 public rewardRateBP = 1000;
 
-    uint256[5] private levelThresholds = [2, 5, 10, 15, 20];
+    uint256[4] private levelThresholds = [5, 7, 10, 20];
+    uint256[5] private levelThresholdsStake = [2, 5, 10, 15, 20];
+
     uint256[20] private rewardPercentages = [10, 10, 10, 5, 5, 5, 5, 5, 3, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
 
     uint256[5] private stakeRewards = [3, 5, 6, 7, 10];
@@ -118,6 +119,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
     uint256 public totalUsers;
 
     address public supportiveWallet;
+    address public feeWallet;
     bool public claimOpen;
 
     mapping(address => Lock[]) public locks;
@@ -126,6 +128,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
     mapping(address => Stake[]) internal userStakes;
     mapping(address => uint256) public stakerEarnings;
     mapping(address => mapping(uint8 => uint256)) public _pending;
+    mapping(address => uint256) public yieldSoFar;
 
     // =============================================================
     //                           MODIFIERS
@@ -163,10 +166,10 @@ contract Pyramid is ERC20, Ownable, Pausable {
         }
 
         // Check if user is already in the selected plan
-        if (plan == PlanType.TOKEN) {
-            require(!userInfo[_user].tokenPlan.isActive, "User already in TOKEN plan");
-        } else if (plan == PlanType.POINT) {
-            require(!userInfo[_user].pointPlan.isActive, "User already in POINT plan");
+        if (plan == PlanType.UNITY) {
+            require(!userInfo[_user].unityPlan.isActive, "User already in UNITY plan");
+        } else if (plan == PlanType.UNIRX) {
+            require(!userInfo[_user].unirxPlan.isActive, "User already in UNIRX plan");
         } else {
             require(!userInfo[_user].stakePlan.isActive, "User already in STAKE plan");
         }
@@ -177,13 +180,14 @@ contract Pyramid is ERC20, Ownable, Pausable {
     //                         CONSTRUCTOR
     // =============================================================
 
-    constructor(address _initialOwner, address _daiAddress, address _supportiveWallet)
+    constructor(address _initialOwner, address _daiAddress, address _supportiveWallet, address _feeWallet)
         ERC20("Unity", "UNITY")
         Ownable(_initialOwner)
     {
         dai = IERC20(_daiAddress);
-        pointToken = new PointToken();
+        unirxToken = new UnirxToken();
         supportiveWallet = _supportiveWallet;
+        feeWallet = _feeWallet;
 
         userInfo[_initialOwner] = User({
             userAddress: _initialOwner,
@@ -195,15 +199,27 @@ contract Pyramid is ERC20, Ownable, Pausable {
             firstDirectLockAmount: 0,
             directs: 0,
             directsAddresses: new address[](0),
-            tokenPlan: PlanInfo({
+            unityPlan: PlanInfo({
                 isActive: true,
-                entryAmount: LEVEL5_ENTRANCE,
+                entryAmount: LEVEL4_ENTRANCE,
                 unlockedLevels: 20,
                 totalReward: 0,
                 credit: 0
             }),
-            pointPlan: PlanInfo({isActive: false, entryAmount: 0, unlockedLevels: 2, totalReward: 0, credit: 0}),
-            stakePlan: PlanInfo({isActive: false, entryAmount: 0, unlockedLevels: 2, totalReward: 0, credit: 0})
+            unirxPlan: PlanInfo({
+                isActive: true,
+                entryAmount: LEVEL4_ENTRANCE,
+                unlockedLevels: 20,
+                totalReward: 0,
+                credit: 0
+            }),
+            stakePlan: PlanInfo({
+                isActive: true,
+                entryAmount: LEVEL4_ENTRANCE_STAKE,
+                unlockedLevels: 20,
+                totalReward: 0,
+                credit: 0
+            })
         });
         usernameToAddressMapping["Unity"] = _initialOwner;
         startingDate = block.timestamp;
@@ -250,41 +266,41 @@ contract Pyramid is ERC20, Ownable, Pausable {
         LEVEL1_ENTRANCE_STAKE = newEntrance;
     }
 
-    /// @notice Main swap function: swaps between FRV tokens and dai.
+    /// @notice Main swap function: swaps between Unity tokens and dai.
     /// @param receiver The address receiving the swapped tokens.
-    /// @param isFRVtoDAI If true, swaps FRV for dai; otherwise swaps dai for FRV.
+    /// @param isUnitytoDAI If true, swaps Unity for dai; otherwise swaps dai for Unity.
     /// @param inputAmount The amount of tokens to swap.
-    function swap(address receiver, bool isFRVtoDAI, uint256 inputAmount) external validateSwap(receiver) {
-        if (isFRVtoDAI) {
-            _swapFRVForDAI(receiver, inputAmount);
+    function swap(address receiver, bool isUnitytoDAI, uint256 inputAmount) external validateSwap(receiver) {
+        if (isUnitytoDAI) {
+            _swapUnityForDAI(receiver, inputAmount);
         } else {
-            _swapDAIForFRV(receiver, inputAmount);
+            _swapDAIForUnity(receiver, inputAmount);
         }
     }
 
-    /// @notice Internal function to swap FRV tokens for dai.
-    function _swapFRVForDAI(address receiver, uint256 frvAmount) internal {
-        uint256 daiAmount = (frvAmount * price()) / PRICE_DECIMALS;
+    /// @notice Internal function to swap Unity tokens for dai.
+    function _swapUnityForDAI(address receiver, uint256 unityAmount) internal {
+        uint256 daiAmount = (unityAmount * price()) / PRICE_DECIMALS;
         uint256 fee = _calculateSwapFee(daiAmount, false);
         require(daiAmount > fee, "Invalid output. Increase input amount");
-        _burn(msg.sender, frvAmount);
+        _burn(msg.sender, unityAmount);
         uint256 amountToTransfer = daiAmount - fee;
         dai.safeTransfer(receiver, amountToTransfer);
         daiLiquidity -= amountToTransfer;
 
-        emit Swap(true, msg.sender, receiver, frvAmount, daiAmount);
+        emit Swap(true, msg.sender, receiver, unityAmount, daiAmount);
     }
 
-    /// @notice Internal function to swap dai for FRV tokens.
-    function _swapDAIForFRV(address receiver, uint256 daiAmount) internal {
-        uint256 frvAmount = (daiAmount * PRICE_DECIMALS) / price();
+    /// @notice Internal function to swap dai for Unity tokens.
+    function _swapDAIForUnity(address receiver, uint256 daiAmount) internal {
+        uint256 unityAmount = (daiAmount * PRICE_DECIMALS) / price();
         uint256 fee = _calculateSwapFee(daiAmount, true);
-        require(frvAmount > 0, "Invalid output. Increase input amount");
-        _mint(receiver, frvAmount);
+        require(unityAmount > 0, "Invalid output. Increase input amount");
+        _mint(receiver, unityAmount);
         uint256 amountToTransfer = daiAmount + fee;
         dai.safeTransferFrom(msg.sender, address(this), amountToTransfer);
         daiLiquidity += amountToTransfer;
-        emit Swap(false, msg.sender, receiver, daiAmount, frvAmount);
+        emit Swap(false, msg.sender, receiver, daiAmount, unityAmount);
     }
 
     /// @notice Calculates the fee for a swap.
@@ -292,7 +308,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
         return isBuy ? (amount * BUY_FEE) / DIVIDE : (amount * SELL_FEE) / DIVIDE;
     }
 
-    /// @notice Calculates the current token price.
+    /// @notice Calculates the current Unity price.
     function price() public view returns (uint256) {
         if (totalSupply() == 0) {
             return PRICE_DECIMALS / 10000;
@@ -314,7 +330,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
         }
     }
 
-    /// @notice Returns the total amount of tokens that are unlocked (i.e. expired) for an account.
+    /// @notice Returns the total amount of Unity that are unlocked (i.e. expired) for an account.
     function unlockedAmount(address account) public view returns (uint256 unlocked) {
         Lock[] storage userLocks = locks[account];
         for (uint256 i = 0; i < userLocks.length; i++) {
@@ -361,7 +377,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
      * @param _referrer The address of the referrer.
      * @param registrationAmount The amount of DAI for registration.
      * @param username The desired username (only used if the user is new).
-     * @param plan The plan to register for (TOKEN, POINT, or STAKE).
+     * @param plan The plan to register for (UNITY, UNIRX, or STAKE).
      */
     function register(
         address _user,
@@ -375,7 +391,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
         if (!isNewUser) _referrer = user.referrer;
 
         // Handle payment and reward distribution based on the plan
-        if (plan == PlanType.TOKEN) {
+        if (plan == PlanType.UNITY) {
             uint256 priceBeforeAction = price();
             uint256 fee = (registrationAmount * REGISTRATION_FEE) / 100;
             uint256 amountToTransfer = registrationAmount + fee;
@@ -388,10 +404,10 @@ contract Pyramid is ERC20, Ownable, Pausable {
             } else {
                 _distributeRewards(_user, _referrer, registrationAmount, plan);
             }
-            _mintTokenEquivalent(_user, registrationAmount, priceBeforeAction);
-            user.tokenPlan.isActive = true;
-            user.tokenPlan.entryAmount = registrationAmount;
-        } else if (plan == PlanType.POINT) {
+            _mintUnityEquivalent(_user, registrationAmount, priceBeforeAction);
+            user.unityPlan.isActive = true;
+            user.unityPlan.entryAmount = registrationAmount;
+        } else if (plan == PlanType.UNIRX) {
             dai.safeTransferFrom(msg.sender, address(this), registrationAmount);
             if (userInfo[_referrer].firstDirect == address(0) || userInfo[_referrer].firstDirect == _user) {
                 userInfo[_referrer].firstDirect = _user;
@@ -399,9 +415,9 @@ contract Pyramid is ERC20, Ownable, Pausable {
             } else {
                 _distributeRewards(_user, _referrer, registrationAmount, plan);
             }
-            _mintPointTokens(_user, registrationAmount);
-            user.pointPlan.isActive = true;
-            user.pointPlan.entryAmount = registrationAmount;
+            _mintUnirxTokens(_user, registrationAmount);
+            user.unirxPlan.isActive = true;
+            user.unirxPlan.entryAmount = registrationAmount;
         } else {
             // PlanType.STAKE
             uint256 amountToDistribute = (registrationAmount * 25) / 100;
@@ -427,6 +443,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
         uint256 pending = _pending[_user][uint8(plan)];
         if (pending > 0) {
             dai.safeTransfer(_user, pending);
+            _pending[_user][uint8(plan)] = 0;
         }
 
         // Initialize user struct if they are new
@@ -443,14 +460,14 @@ contract Pyramid is ERC20, Ownable, Pausable {
             userInfo[_referrer].directs++;
         }
 
-        userInfo[_user].tokenPlan.unlockedLevels = _getUnlockedLevels(_user, PlanType.TOKEN);
-        userInfo[_user].pointPlan.unlockedLevels = _getUnlockedLevels(_user, PlanType.POINT);
+        userInfo[_user].unityPlan.unlockedLevels = _getUnlockedLevels(_user, PlanType.UNITY);
+        userInfo[_user].unirxPlan.unlockedLevels = _getUnlockedLevels(_user, PlanType.UNIRX);
         userInfo[_user].stakePlan.unlockedLevels = _getUnlockedLevels(_user, PlanType.STAKE);
 
-        if (plan == PlanType.TOKEN) {
-            userInfo[_referrer].tokenPlan.unlockedLevels = _getUnlockedLevels(_referrer, PlanType.TOKEN);
-        } else if (plan == PlanType.POINT) {
-            userInfo[_referrer].pointPlan.unlockedLevels = _getUnlockedLevels(_referrer, PlanType.POINT);
+        if (plan == PlanType.UNITY) {
+            userInfo[_referrer].unityPlan.unlockedLevels = _getUnlockedLevels(_referrer, PlanType.UNITY);
+        } else if (plan == PlanType.UNIRX) {
+            userInfo[_referrer].unirxPlan.unlockedLevels = _getUnlockedLevels(_referrer, PlanType.UNIRX);
         } else {
             userInfo[_referrer].stakePlan.unlockedLevels = _getUnlockedLevels(_referrer, PlanType.STAKE);
         }
@@ -468,40 +485,40 @@ contract Pyramid is ERC20, Ownable, Pausable {
         require(user.userAddress != address(0), "Not a user");
         require(upgradeAmount >= 10e18, "Upgrade amount must be at least $10");
 
-        if (planToUpgrade == PlanType.TOKEN) {
-            require(user.tokenPlan.isActive, "Not in TOKEN plan");
+        if (planToUpgrade == PlanType.UNITY) {
+            require(user.unityPlan.isActive, "Not in UNITY plan");
             uint256 priceBeforeAction = price();
-            user.tokenPlan.entryAmount += upgradeAmount;
+            user.unityPlan.entryAmount += upgradeAmount;
             _processUpgradePayment(user, upgradeAmount, priceBeforeAction, planToUpgrade);
-        } else if (planToUpgrade == PlanType.POINT) {
-            require(user.pointPlan.isActive, "Not in POINT plan");
-            user.pointPlan.entryAmount += upgradeAmount;
+        } else if (planToUpgrade == PlanType.UNIRX) {
+            require(user.unirxPlan.isActive, "Not in UNIRX plan");
+            user.unirxPlan.entryAmount += upgradeAmount;
             _processUpgradePayment(user, upgradeAmount, 0, planToUpgrade); // price not needed
         } else {
             revert("Use stakeMore() for STAKE plan upgrades");
         }
 
-        if (planToUpgrade == PlanType.TOKEN) {
-            userInfo[msg.sender].tokenPlan.unlockedLevels = _getUnlockedLevels(msg.sender, PlanType.TOKEN);
+        if (planToUpgrade == PlanType.UNITY) {
+            userInfo[msg.sender].unityPlan.unlockedLevels = _getUnlockedLevels(msg.sender, PlanType.UNITY);
         } else {
-            userInfo[msg.sender].pointPlan.unlockedLevels = _getUnlockedLevels(msg.sender, PlanType.POINT);
+            userInfo[msg.sender].unirxPlan.unlockedLevels = _getUnlockedLevels(msg.sender, PlanType.UNIRX);
         }
         _processReferrerReward(user, upgradeAmount, planToUpgrade);
 
         emit UpgradePlan(msg.sender, upgradeAmount, planToUpgrade);
     }
 
-    /// @notice Allows users to withdraw unlocked tokens.
-    /// Unlocked tokens are those whose lock period has expired.
-    function withdrawTokens() external {
+    /// @notice Allows users to withdraw unlocked Unity.
+    /// Unlocked Unity are those whose lock period has expired.
+    function withdrawUnity() external {
         // The unlocked amount is the difference.
         uint256 amountToMint = unlockedAmount(msg.sender);
-        require(amountToMint > 0, "No unlocked tokens available");
+        require(amountToMint > 0, "No unlocked Unity available");
         _updateLocks(msg.sender);
-        // Mint the unlocked tokens to the caller.
+        // Mint the unlocked Unity to the caller.
         _mint(msg.sender, amountToMint);
 
-        emit WithdrawTokens(msg.sender, amountToMint);
+        emit WithdrawUnity(msg.sender, amountToMint);
     }
 
     // =============================================================
@@ -578,8 +595,8 @@ contract Pyramid is ERC20, Ownable, Pausable {
         }
 
         require(toPay > 0, "Nothing to claim");
-        dai.safeTransferFrom(supportiveWallet, msg.sender, toPay);
 
+        dai.safeTransferFrom(supportiveWallet, msg.sender, toPay);
         emit RewardClaimed(msg.sender, toPay);
     }
 
@@ -600,47 +617,47 @@ contract Pyramid is ERC20, Ownable, Pausable {
     function _handleFirstReferralAction(address referrerAddr, uint256 amount, PlanType plan) internal {
         User storage referrer = userInfo[referrerAddr];
 
-        if (plan == PlanType.TOKEN) {
-            uint256 referrerEntryAmount = userInfo[referrerAddr].tokenPlan.entryAmount;
+        if (plan == PlanType.UNITY) {
+            uint256 referrerEntryAmount = userInfo[referrerAddr].unityPlan.entryAmount;
 
-            if (!referrer.tokenPlan.isActive) {
+            if (!referrer.unityPlan.isActive) {
                 uint256 ownerShare = amount * 10 / 100;
-                dai.safeTransfer(owner(), ownerShare);
+                dai.safeTransfer(feeWallet, ownerShare);
                 _pending[referrerAddr][uint8(plan)] += (amount - ownerShare);
                 _tryActivate(referrer, plan);
             } else if (referrerEntryAmount >= amount) {
                 uint256 ownerShare = amount * 10 / 100;
-                dai.safeTransfer(owner(), ownerShare);
+                dai.safeTransfer(feeWallet, ownerShare);
                 dai.safeTransfer(referrerAddr, amount - ownerShare);
-                userInfo[referrerAddr].tokenPlan.totalReward += (amount - ownerShare);
+                userInfo[referrerAddr].unityPlan.totalReward += (amount - ownerShare);
             } else {
                 uint256 ownerShare1 = referrerEntryAmount * 10 / 100;
                 dai.safeTransfer(referrerAddr, referrerEntryAmount - ownerShare1);
-                userInfo[referrerAddr].tokenPlan.totalReward += (referrerEntryAmount - ownerShare1);
+                userInfo[referrerAddr].unityPlan.totalReward += (referrerEntryAmount - ownerShare1);
                 uint256 diff = (amount - referrerEntryAmount);
                 uint256 ownerShare2 = diff * 10 / 100;
-                dai.safeTransfer(owner(), ownerShare1 + ownerShare2);
+                dai.safeTransfer(feeWallet, ownerShare1 + ownerShare2);
                 userInfo[referrerAddr].firstDirectLockAmount += (diff - ownerShare2);
             }
         } else {
-            uint256 referrerEntryAmount = userInfo[referrerAddr].pointPlan.entryAmount;
-            if (!referrer.pointPlan.isActive) {
+            uint256 referrerEntryAmount = userInfo[referrerAddr].unirxPlan.entryAmount;
+            if (!referrer.unirxPlan.isActive) {
                 uint256 ownerShare = amount * 30 / 100;
-                dai.safeTransfer(owner(), ownerShare);
+                dai.safeTransfer(feeWallet, ownerShare);
                 _pending[referrerAddr][uint8(plan)] += (amount - ownerShare);
                 _tryActivate(referrer, plan);
             } else if (referrerEntryAmount >= amount) {
                 uint256 ownerShare = amount * 30 / 100;
-                dai.safeTransfer(owner(), ownerShare);
+                dai.safeTransfer(feeWallet, ownerShare);
                 dai.safeTransfer(referrerAddr, amount - ownerShare);
-                userInfo[referrerAddr].pointPlan.totalReward += (amount - ownerShare);
+                userInfo[referrerAddr].unirxPlan.totalReward += (amount - ownerShare);
             } else {
                 uint256 ownerShare1 = referrerEntryAmount * 30 / 100;
                 dai.safeTransfer(referrerAddr, referrerEntryAmount - ownerShare1);
-                userInfo[referrerAddr].pointPlan.totalReward += (referrerEntryAmount - ownerShare1);
+                userInfo[referrerAddr].unirxPlan.totalReward += (referrerEntryAmount - ownerShare1);
                 uint256 diff = (amount - referrerEntryAmount);
                 uint256 ownerShare2 = diff * 30 / 100;
-                dai.safeTransfer(owner(), ownerShare1 + ownerShare2);
+                dai.safeTransfer(feeWallet, ownerShare1 + ownerShare2);
                 userInfo[referrerAddr].firstDirectLockAmount += (diff - ownerShare2);
             }
         }
@@ -652,25 +669,25 @@ contract Pyramid is ERC20, Ownable, Pausable {
         uint256 amountToUpgrade,
         PlanType plan
     ) internal {
-        if (plan == PlanType.TOKEN) {
+        if (plan == PlanType.UNITY) {
             User storage referrer = userInfo[referrerAddr];
-            uint256 userEntryAmount = user.tokenPlan.entryAmount;
-            uint256 referrerEntryAmount = referrer.tokenPlan.entryAmount;
+            uint256 userEntryAmount = user.unityPlan.entryAmount;
+            uint256 referrerEntryAmount = referrer.unityPlan.entryAmount;
 
-            if (!referrer.tokenPlan.isActive) {
+            if (!referrer.unityPlan.isActive) {
                 uint256 ownerShare = amountToUpgrade * 10 / 100;
-                dai.safeTransfer(owner(), ownerShare);
+                dai.safeTransfer(feeWallet, ownerShare);
                 _pending[referrerAddr][uint8(plan)] += amountToUpgrade - ownerShare;
                 _tryActivate(referrer, plan);
             } else if (referrerEntryAmount >= userEntryAmount) {
                 uint256 ownerShare = amountToUpgrade * 10 / 100;
                 dai.safeTransfer(referrer.userAddress, amountToUpgrade - ownerShare);
-                dai.safeTransfer(owner(), ownerShare);
-                referrer.tokenPlan.unlockedLevels += (amountToUpgrade - ownerShare);
+                dai.safeTransfer(feeWallet, ownerShare);
+                referrer.unityPlan.unlockedLevels += (amountToUpgrade - ownerShare);
             } else {
                 if (userEntryAmount - amountToUpgrade >= referrerEntryAmount) {
                     uint256 ownerShare = amountToUpgrade * 10 / 100;
-                    dai.safeTransfer(owner(), ownerShare);
+                    dai.safeTransfer(feeWallet, ownerShare);
                     referrer.firstDirectLockAmount += (amountToUpgrade - ownerShare);
                 } else {
                     uint256 diff = userEntryAmount - referrerEntryAmount;
@@ -678,30 +695,30 @@ contract Pyramid is ERC20, Ownable, Pausable {
                     uint256 ownerShare1 = amountToSend * 10 / 100;
                     uint256 ownerShare2 = diff * 10 / 100;
                     dai.safeTransfer(referrer.userAddress, amountToSend - ownerShare1);
-                    dai.safeTransfer(owner(), ownerShare1 + ownerShare2);
-                    referrer.tokenPlan.unlockedLevels += amountToSend - ownerShare1;
+                    dai.safeTransfer(feeWallet, ownerShare1 + ownerShare2);
+                    referrer.unityPlan.unlockedLevels += amountToSend - ownerShare1;
                     referrer.firstDirectLockAmount += (diff - ownerShare2);
                 }
             }
         } else {
             User storage referrer = userInfo[referrerAddr];
-            uint256 userEntryAmount = user.pointPlan.entryAmount;
-            uint256 referrerEntryAmount = referrer.pointPlan.entryAmount;
+            uint256 userEntryAmount = user.unirxPlan.entryAmount;
+            uint256 referrerEntryAmount = referrer.unirxPlan.entryAmount;
 
-            if (!referrer.pointPlan.isActive) {
+            if (!referrer.unirxPlan.isActive) {
                 uint256 ownerShare = amountToUpgrade * 30 / 100;
-                dai.safeTransfer(owner(), ownerShare);
+                dai.safeTransfer(feeWallet, ownerShare);
                 _pending[referrerAddr][uint8(plan)] += amountToUpgrade - ownerShare;
                 _tryActivate(referrer, plan);
             } else if (referrerEntryAmount >= userEntryAmount) {
                 uint256 ownerShare = amountToUpgrade * 30 / 100;
                 dai.safeTransfer(referrer.userAddress, amountToUpgrade - ownerShare);
-                dai.safeTransfer(owner(), ownerShare);
-                referrer.pointPlan.unlockedLevels += (amountToUpgrade - ownerShare);
+                dai.safeTransfer(feeWallet, ownerShare);
+                referrer.unirxPlan.unlockedLevels += (amountToUpgrade - ownerShare);
             } else {
                 if (userEntryAmount - amountToUpgrade >= referrerEntryAmount) {
                     uint256 ownerShare = amountToUpgrade * 30 / 100;
-                    dai.safeTransfer(owner(), ownerShare);
+                    dai.safeTransfer(feeWallet, ownerShare);
                     referrer.firstDirectLockAmount += (amountToUpgrade - ownerShare);
                 } else {
                     uint256 diff = userEntryAmount - referrerEntryAmount;
@@ -709,8 +726,8 @@ contract Pyramid is ERC20, Ownable, Pausable {
                     uint256 ownerShare1 = amountToSend * 30 / 100;
                     uint256 ownerShare2 = diff * 30 / 100;
                     dai.safeTransfer(referrer.userAddress, amountToSend - ownerShare1);
-                    dai.safeTransfer(owner(), ownerShare1 + ownerShare2);
-                    referrer.pointPlan.unlockedLevels += amountToSend - ownerShare1;
+                    dai.safeTransfer(feeWallet, ownerShare1 + ownerShare2);
+                    referrer.unirxPlan.unlockedLevels += amountToSend - ownerShare1;
                     referrer.firstDirectLockAmount += (diff - ownerShare2);
                 }
             }
@@ -725,12 +742,12 @@ contract Pyramid is ERC20, Ownable, Pausable {
             if (currentReferrerAddr == address(0) || currentUserAddr == owner()) break;
             User storage referrer = userInfo[currentReferrerAddr];
 
-            if (plan == PlanType.TOKEN) {
-                if (referrer.tokenPlan.unlockedLevels >= i + 1) {
+            if (plan == PlanType.UNITY) {
+                if (referrer.unityPlan.unlockedLevels >= i + 1) {
                     totalTrasfered += _transferReward(currentReferrerAddr, amount, i, plan);
                 }
-            } else if (plan == PlanType.POINT) {
-                if (referrer.pointPlan.unlockedLevels >= i + 1) {
+            } else if (plan == PlanType.UNIRX) {
+                if (referrer.unirxPlan.unlockedLevels >= i + 1) {
                     totalTrasfered += _transferReward(currentReferrerAddr, amount, i, plan);
                 }
             } else {
@@ -743,7 +760,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
             currentReferrerAddr = referrer.referrer;
         }
         if (amount > totalTrasfered) {
-            dai.transfer(owner(), amount - totalTrasfered);
+            dai.safeTransfer(feeWallet, amount - totalTrasfered);
         }
     }
 
@@ -759,11 +776,23 @@ contract Pyramid is ERC20, Ownable, Pausable {
         // if the receiver is ALREADY in this plan we behave exactly
         // as before; otherwise we keep the whole amount for him
         // ───────────────────────────────────────────────────────────
-        bool active = (plan == PlanType.TOKEN && u.tokenPlan.isActive)
-            || (plan == PlanType.POINT && u.pointPlan.isActive) || (plan == PlanType.STAKE && u.stakePlan.isActive);
+        bool active = (plan == PlanType.UNITY && u.unityPlan.isActive)
+            || (plan == PlanType.UNIRX && u.unirxPlan.isActive) || (plan == PlanType.STAKE && u.stakePlan.isActive);
 
         if (active) {
-            dai.safeTransfer(receiver, toSend);
+            if (plan == PlanType.STAKE) {
+                if (userStakes[receiver].length == 0) {
+                    u.stakePlan.credit += toSend + toCredit;
+                    u.stakePlan.totalReward += toSend;
+                } else {
+                    dai.safeTransfer(receiver, toSend);
+                    u.stakePlan.totalReward += toSend;
+                    u.stakePlan.credit += toCredit;
+                    yieldSoFar[u.userAddress] += toSend;
+                }
+            } else {
+                dai.safeTransfer(receiver, toSend);
+            }
         } else {
             _pending[receiver][uint8(plan)] += toSend;
             // try to switch the plan on if threshold reached
@@ -775,22 +804,24 @@ contract Pyramid is ERC20, Ownable, Pausable {
         }
 
         if (plan == PlanType.STAKE) {
-            u.stakePlan.totalReward += toSend;
-            u.stakePlan.credit += toCredit;
-        } else if (plan == PlanType.TOKEN) {
-            u.tokenPlan.totalReward += toSend;
-            u.tokenPlan.credit += toCredit;
+            if (yieldSoFar[u.userAddress] > u.stakePlan.entryAmount * 3) {
+                _closeAllPositions(u.userAddress);
+                yieldSoFar[u.userAddress] = 0;
+            }
+        } else if (plan == PlanType.UNITY) {
+            u.unityPlan.totalReward += toSend;
+            u.unityPlan.credit += toCredit;
         } else {
-            u.pointPlan.totalReward += toSend;
-            u.pointPlan.credit += toCredit;
+            u.unirxPlan.totalReward += toSend;
+            u.unirxPlan.credit += toCredit;
         }
 
         return toSend + toLiquify + toCredit;
     }
 
     function _tryActivate(User storage u, PlanType plan) private {
-        if (plan == PlanType.TOKEN && u.tokenPlan.isActive) return;
-        if (plan == PlanType.POINT && u.pointPlan.isActive) return;
+        if (plan == PlanType.UNITY && u.unityPlan.isActive) return;
+        if (plan == PlanType.UNIRX && u.unirxPlan.isActive) return;
         if (plan == PlanType.STAKE && u.stakePlan.isActive) return;
 
         uint256 need = _level1Entrance(plan);
@@ -799,18 +830,18 @@ contract Pyramid is ERC20, Ownable, Pausable {
         if (kept < need) return; // still not enough
         dai.safeTransfer(u.userAddress, need);
 
-        if (plan == PlanType.TOKEN) {
-            u.tokenPlan.isActive = true;
-            u.tokenPlan.entryAmount = need;
-            u.tokenPlan.credit = kept - need;
-            u.tokenPlan.totalReward += need;
-            _mintTokenEquivalent(u.userAddress, need, price()); // lock UNITY for a year
-        } else if (plan == PlanType.POINT) {
-            u.pointPlan.isActive = true;
-            u.pointPlan.entryAmount = need;
-            u.pointPlan.credit = kept - need;
-            u.pointPlan.totalReward += need;
-            _mintPointTokens(u.userAddress, need);
+        if (plan == PlanType.UNITY) {
+            u.unityPlan.isActive = true;
+            u.unityPlan.entryAmount = need;
+            u.unityPlan.credit = kept - need;
+            u.unityPlan.totalReward += need;
+            _mintUnityEquivalent(u.userAddress, need, price()); // lock UNITY for a year
+        } else if (plan == PlanType.UNIRX) {
+            u.unirxPlan.isActive = true;
+            u.unirxPlan.entryAmount = need;
+            u.unirxPlan.credit = kept - need;
+            u.unirxPlan.totalReward += need;
+            _mintUnirxTokens(u.userAddress, need);
         } else {
             u.stakePlan.isActive = true;
             u.stakePlan.entryAmount = need;
@@ -832,11 +863,11 @@ contract Pyramid is ERC20, Ownable, Pausable {
     {
         uint256 amountOwned = (amount * rewardPercentages[level]) / 100;
 
-        if (plan == PlanType.TOKEN) {
+        if (plan == PlanType.UNITY) {
             send = (amountOwned * 80) / 100;
             liquidity = (amountOwned * 10) / 100;
             credit = (amountOwned * 10) / 100;
-        } else if (plan == PlanType.POINT) {
+        } else if (plan == PlanType.UNIRX) {
             send = (amountOwned * 90) / 100;
             liquidity = 0;
             credit = (amountOwned * 10) / 100;
@@ -865,14 +896,14 @@ contract Pyramid is ERC20, Ownable, Pausable {
         }
     }
 
-    /// @notice Mints FRV tokens equivalent to the provided dai amount.
-    function _mintTokenEquivalent(address userAddr, uint256 entryDAI, uint256 priceBeforeAction) internal {
-        uint256 frvEquivalent = (entryDAI * PRICE_DECIMALS) / priceBeforeAction;
-        locks[userAddr].push(Lock({amount: frvEquivalent, releaseTime: block.timestamp + LOCK_DURATION}));
+    /// @notice Mints Unity Unity equivalent to the provided dai amount.
+    function _mintUnityEquivalent(address userAddr, uint256 entryDAI, uint256 priceBeforeAction) internal {
+        uint256 unityEquivalent = (entryDAI * PRICE_DECIMALS) / priceBeforeAction;
+        locks[userAddr].push(Lock({amount: unityEquivalent, releaseTime: block.timestamp + LOCK_DURATION}));
     }
 
-    function _mintPointTokens(address userAddr, uint256 entryDAI) internal {
-        pointToken.mint(userAddr, entryDAI);
+    function _mintUnirxTokens(address userAddr, uint256 entryDAI) internal {
+        unirxToken.mint(userAddr, entryDAI);
     }
 
     /**
@@ -888,51 +919,53 @@ contract Pyramid is ERC20, Ownable, Pausable {
 
         if (plan == PlanType.STAKE) {
             uint256 amount = user.stakePlan.entryAmount;
-            if (!user.stakePlan.isActive || directs == 0 || amount < LEVEL2_ENTRANCE_STAKE) return levelThresholds[0];
-            if (amount < LEVEL3_ENTRANCE_STAKE) return levelThresholds[1];
-            if (amount < LEVEL4_ENTRANCE_STAKE) return (directs >= 2) ? levelThresholds[2] : levelThresholds[1];
+            if (!user.stakePlan.isActive || directs == 0 || amount < LEVEL2_ENTRANCE_STAKE) {
+                return levelThresholdsStake[0];
+            }
+            if (amount < LEVEL3_ENTRANCE_STAKE) return levelThresholdsStake[1];
+            if (amount < LEVEL4_ENTRANCE_STAKE) {
+                return (directs >= 2) ? levelThresholdsStake[2] : levelThresholdsStake[1];
+            }
             if (amount < LEVEL5_ENTRANCE_STAKE) {
-                return (directs >= 3) ? levelThresholds[3] : (directs == 2 ? levelThresholds[2] : levelThresholds[1]);
+                return (directs >= 3)
+                    ? levelThresholdsStake[3]
+                    : (directs == 2 ? levelThresholdsStake[2] : levelThresholdsStake[1]);
             }
             if (amount >= LEVEL5_ENTRANCE_STAKE) {
                 return (directs >= 4)
-                    ? levelThresholds[4]
-                    : (directs == 3 ? levelThresholds[3] : (directs == 2 ? levelThresholds[2] : levelThresholds[1]));
+                    ? levelThresholdsStake[4]
+                    : (
+                        directs == 3
+                            ? levelThresholdsStake[3]
+                            : (directs == 2 ? levelThresholdsStake[2] : levelThresholdsStake[1])
+                    );
             }
-        } else if (plan == PlanType.TOKEN) {
-            // TOKEN and POINT plans share the same level logic
-            uint256 amount = user.tokenPlan.entryAmount;
-            if (!user.tokenPlan.isActive || directs == 0 || amount < LEVEL2_ENTRANCE) {
+        } else if (plan == PlanType.UNITY) {
+            // UNITY and UNIRX plans share the same level logic
+            uint256 amount = user.unityPlan.entryAmount;
+            if (!user.unityPlan.isActive || directs == 0 || amount < LEVEL2_ENTRANCE) {
                 return levelThresholds[0];
             }
             if (amount < LEVEL3_ENTRANCE) return levelThresholds[1];
-            if (amount < LEVEL4_ENTRANCE) return (directs >= 2) ? levelThresholds[2] : levelThresholds[1];
-            if (amount < LEVEL5_ENTRANCE) {
-                return (directs >= 3) ? levelThresholds[3] : (directs == 2 ? levelThresholds[2] : levelThresholds[1]);
+            if (amount < LEVEL4_ENTRANCE) {
+                return (directs >= 2) ? levelThresholdsStake[2] : levelThresholdsStake[1];
             }
-            if (amount >= LEVEL5_ENTRANCE) {
-                return (directs >= 4)
-                    ? levelThresholds[4]
-                    : (directs == 3 ? levelThresholds[3] : (directs == 2 ? levelThresholds[2] : levelThresholds[1]));
+            if (amount >= LEVEL4_ENTRANCE) {
+                return (directs >= 3) ? levelThresholds[3] : (directs == 2 ? levelThresholds[2] : levelThresholds[1]);
             }
         } else {
-            // TOKEN and POINT plans share the same level logic
-            uint256 amount = user.pointPlan.entryAmount;
-            if (!user.pointPlan.isActive || directs == 0 || amount < LEVEL2_ENTRANCE) {
+            // UNITY and UNIRX plans share the same level logic
+            uint256 amount = user.unirxPlan.entryAmount;
+            if (!user.unirxPlan.isActive || directs == 0 || amount < LEVEL2_ENTRANCE) {
                 return levelThresholds[0];
             }
             if (amount < LEVEL3_ENTRANCE) return levelThresholds[1];
             if (amount < LEVEL4_ENTRANCE) return (directs >= 2) ? levelThresholds[2] : levelThresholds[1];
-            if (amount < LEVEL5_ENTRANCE) {
+            if (amount >= LEVEL4_ENTRANCE) {
                 return (directs >= 3) ? levelThresholds[3] : (directs == 2 ? levelThresholds[2] : levelThresholds[1]);
             }
-            if (amount >= LEVEL5_ENTRANCE) {
-                return (directs >= 4)
-                    ? levelThresholds[4]
-                    : (directs == 3 ? levelThresholds[3] : (directs == 2 ? levelThresholds[2] : levelThresholds[1]));
-            }
         }
-        return 0;
+        return 2;
     }
 
     // =============================================================
@@ -944,7 +977,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
     {
         uint256 amountWithFee = upgradeAmount;
         uint256 fee = 0;
-        if (plan == PlanType.TOKEN) {
+        if (plan == PlanType.UNITY) {
             fee = (upgradeAmount * REGISTRATION_FEE) / DIVIDE;
             amountWithFee += fee;
             daiLiquidity += fee;
@@ -952,28 +985,28 @@ contract Pyramid is ERC20, Ownable, Pausable {
 
         if (amountWithFee > user.firstDirectLockAmount) {
             uint256 diff = amountWithFee - user.firstDirectLockAmount;
-            uint256 credit = plan == PlanType.TOKEN ? user.tokenPlan.credit : user.pointPlan.credit;
+            uint256 credit = plan == PlanType.UNITY ? user.unityPlan.credit : user.unirxPlan.credit;
             if (diff > credit) {
                 uint256 amountToTransfer = diff - credit;
-                if (plan == PlanType.TOKEN) {
-                    user.tokenPlan.credit = 0;
+                if (plan == PlanType.UNITY) {
+                    user.unityPlan.credit = 0;
                 } else {
-                    user.pointPlan.credit = 0;
+                    user.unirxPlan.credit = 0;
                 }
 
                 if (amountToTransfer > fee) {
-                    if (plan == PlanType.TOKEN) {
-                        _mintTokenEquivalent(user.userAddress, amountToTransfer - fee, priceBeforeAction);
+                    if (plan == PlanType.UNITY) {
+                        _mintUnityEquivalent(user.userAddress, amountToTransfer - fee, priceBeforeAction);
                     } else {
-                        _mintPointTokens(user.userAddress, amountToTransfer - fee);
+                        _mintUnirxTokens(user.userAddress, amountToTransfer - fee);
                     }
                 }
                 dai.safeTransferFrom(user.userAddress, address(this), amountToTransfer);
             } else {
-                if (plan == PlanType.TOKEN) {
-                    user.tokenPlan.credit -= diff;
+                if (plan == PlanType.UNITY) {
+                    user.unityPlan.credit -= diff;
                 } else {
-                    user.pointPlan.credit -= diff;
+                    user.unirxPlan.credit -= diff;
                 }
             }
             user.firstDirectLockAmount = 0;
@@ -988,6 +1021,17 @@ contract Pyramid is ERC20, Ownable, Pausable {
         } else {
             _distributeRewards(user.userAddress, user.referrer, upgradeAmount, plan);
         }
+    }
+
+    /// @dev Deactivates UNITY, UNIRX and STAKE plans and removes all stakes.
+    function _closeAllPositions(address user) internal {
+        User storage u = userInfo[user];
+
+        u.stakePlan.entryAmount = 0;
+        u.stakePlan.unlockedLevels = 2;
+
+        // 2.  Delete every running stake the user still has
+        delete userStakes[user];
     }
 
     // =============================================================
@@ -1012,12 +1056,12 @@ contract Pyramid is ERC20, Ownable, Pausable {
 
     /// @notice Returns overall contract stage details.
     function getContractStage() external view returns (uint256[] memory) {
-        uint256 tokenSupply = totalSupply();
+        uint256 unitySupply = totalSupply();
         uint256 currentPrice = price();
         uint256[] memory stage = new uint256[](4);
         stage[0] = totalUsers;
         stage[1] = daiLiquidity;
-        stage[2] = tokenSupply;
+        stage[2] = unitySupply;
         stage[3] = currentPrice;
         return stage;
     }
@@ -1060,7 +1104,7 @@ contract Pyramid is ERC20, Ownable, Pausable {
 
     function _level1Entrance(PlanType plan) private view returns (uint256) {
         if (plan == PlanType.STAKE) return LEVEL1_ENTRANCE_STAKE;
-        return LEVEL1_ENTRANCE; // TOKEN or POINT
+        return LEVEL1_ENTRANCE; // UNITY or UNIRX
     }
 
     /// @notice Sum down‐line entryAmounts separately for each plan (BFS, iterative)
@@ -1068,11 +1112,11 @@ contract Pyramid is ERC20, Ownable, Pausable {
         external
         view
         returns (
-            uint256 tokenValume,
-            uint256 pointValume,
+            uint256 unityValume,
+            uint256 unirxValume,
             uint256 stakeValume,
-            uint256 tokenMembers,
-            uint256 pointMembers,
+            uint256 unityMembers,
+            uint256 unirxMembers,
             uint256 stakeMembers,
             uint256 members
         )
@@ -1089,15 +1133,15 @@ contract Pyramid is ERC20, Ownable, Pausable {
             User storage u = userInfo[current];
 
             // 3) Accumulate this node’s three plan entryAmounts
-            tokenValume += u.tokenPlan.entryAmount;
-            pointValume += u.pointPlan.entryAmount;
+            unityValume += u.unityPlan.entryAmount;
+            unirxValume += u.unirxPlan.entryAmount;
             stakeValume += u.stakePlan.entryAmount;
             members++;
-            if (u.tokenPlan.isActive) {
-                tokenMembers++;
+            if (u.unityPlan.isActive) {
+                unityMembers++;
             }
-            if (u.pointPlan.isActive) {
-                pointMembers++;
+            if (u.unirxPlan.isActive) {
+                unirxMembers++;
             }
             if (u.stakePlan.isActive) {
                 stakeMembers++;
@@ -1129,8 +1173,8 @@ contract Pyramid is ERC20, Ownable, Pausable {
     // =============================================================
     function _ensureSwapOpen() internal view {
         if (!swapOpenForAll) {
-            // A user must be active in the TOKEN plan to swap
-            require(userInfo[msg.sender].tokenPlan.isActive, "Only users in the TOKEN plan can swap");
+            // A user must be active in the UNITY plan to swap
+            require(userInfo[msg.sender].unityPlan.isActive, "Only users in the UNITY plan can swap");
         }
     }
 

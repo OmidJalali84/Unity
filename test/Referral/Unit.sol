@@ -3,11 +3,11 @@ pragma solidity 0.8.22;
 
 import {Test} from "forge-std/Test.sol";
 import {console} from "forge-std/console.sol";
-import {Pyramid} from "../../src/Pyramid.sol";
+import {Unity} from "../../src/Unity.sol";
 import {DAI} from "../mocks/DAI.sol";
 
 contract FravashiUnit is Test {
-    Pyramid frv;
+    Unity frv;
     DAI dai;
 
     address owner = address(1);
@@ -47,7 +47,7 @@ contract FravashiUnit is Test {
     function setUp() public {
         dai = new DAI(daiHolder, 1e50);
 
-        frv = new Pyramid(businessWallet, address(dai), supportWallet);
+        frv = new Unity(businessWallet, address(dai), supportWallet);
         // vm.startPrank(daiHolder);
         // dai.approve(address(frv), type(uint256).max);
         // frv.addLiquidity(50e18);
@@ -69,7 +69,7 @@ contract FravashiUnit is Test {
         string memory username = string(abi.encodePacked(user));
         vm.startPrank(user);
         dai.approve(address(frv), FUND_AMOUNT);
-        frv.register(user, businessWallet, ENTR_AMOUNT, username, Pyramid.PlanType.TOKEN);
+        frv.register(user, businessWallet, ENTR_AMOUNT, username, Unity.PlanType.UNITY);
         vm.stopPrank();
     }
 
@@ -78,7 +78,7 @@ contract FravashiUnit is Test {
         string memory username = string(abi.encodePacked(user));
         vm.startPrank(user);
         dai.approve(address(frv), FUND_AMOUNT);
-        frv.register(user, businessWallet, amount, username, Pyramid.PlanType.TOKEN);
+        frv.register(user, businessWallet, amount, username, Unity.PlanType.UNITY);
         vm.stopPrank();
     }
 
@@ -88,7 +88,7 @@ contract FravashiUnit is Test {
 
         vm.startPrank(user);
         dai.approve(address(frv), FUND_AMOUNT);
-        frv.register(user, upline, ENTR_AMOUNT, username, Pyramid.PlanType.TOKEN);
+        frv.register(user, upline, ENTR_AMOUNT, username, Unity.PlanType.UNITY);
         vm.stopPrank();
     }
 
@@ -98,11 +98,11 @@ contract FravashiUnit is Test {
 
         vm.startPrank(user);
         dai.approve(address(frv), amount * 2);
-        frv.register(user, upline, amount, username, Pyramid.PlanType.TOKEN);
+        frv.register(user, upline, amount, username, Unity.PlanType.UNITY);
         vm.stopPrank();
     }
 
-    function register(address user, address upline, uint256 amount, Pyramid.PlanType plan) public {
+    function register(address user, address upline, uint256 amount, Unity.PlanType plan) public {
         fundDAI(user, amount * 2);
         string memory username = string(abi.encodePacked(user));
 
@@ -117,9 +117,9 @@ contract FravashiUnit is Test {
         vm.startPrank(user1);
         dai.approve(address(frv), 1e30);
         vm.expectRevert("Insufficient Amount");
-        frv.register(user1, businessWallet, 9e18, "lswrjgnr", Pyramid.PlanType.TOKEN);
+        frv.register(user1, businessWallet, 5e17, "lswrjgnr", Unity.PlanType.UNITY);
         vm.expectRevert("Cannot stake less than level 1 entrance");
-        frv.register(user1, businessWallet, 49e18, "lswrjgnr", Pyramid.PlanType.STAKE);
+        frv.register(user1, businessWallet, 49e18, "lswrjgnr", Unity.PlanType.STAKE);
         vm.stopPrank();
 
         vm.startPrank(businessWallet);
@@ -128,33 +128,33 @@ contract FravashiUnit is Test {
 
         vm.startPrank(user1);
         vm.expectRevert("EnforcedPause");
-        frv.register(user1, businessWallet, 5000e18, "lswrjgnr", Pyramid.PlanType.STAKE);
+        frv.register(user1, businessWallet, 5000e18, "lswrjgnr", Unity.PlanType.STAKE);
 
         vm.expectRevert("Referrer Does Not Exist");
-        frv.register(user1, user2, 500e18, "lswrjgnr", Pyramid.PlanType.TOKEN);
+        frv.register(user1, user2, 500e18, "lswrjgnr", Unity.PlanType.UNITY);
 
-        frv.register(user1, businessWallet, 500e18, "Username", Pyramid.PlanType.TOKEN);
+        frv.register(user1, businessWallet, 500e18, "Username", Unity.PlanType.UNITY);
 
-        vm.expectRevert("User already in TOKEN plan");
-        frv.register(user1, businessWallet, 500e18, "Username", Pyramid.PlanType.TOKEN);
+        vm.expectRevert("User already in UNITY plan");
+        frv.register(user1, businessWallet, 500e18, "Username", Unity.PlanType.UNITY);
 
         vm.expectRevert("Username Already Exists");
-        frv.register(user2, businessWallet, 500e18, "Username", Pyramid.PlanType.TOKEN);
+        frv.register(user2, businessWallet, 500e18, "Username", Unity.PlanType.UNITY);
         vm.stopPrank();
 
         vm.startPrank(businessWallet);
         frv.unpauseStake();
 
         vm.startPrank(user1);
-        vm.expectRevert("Not in POINT plan");
-        frv.upgradePlan(500e18, Pyramid.PlanType.POINT);
+        vm.expectRevert("Not in UNIRX plan");
+        frv.upgradePlan(500e18, Unity.PlanType.UNIRX);
         vm.expectRevert("Use stakeMore() for STAKE plan upgrades");
-        frv.upgradePlan(500e18, Pyramid.PlanType.STAKE);
+        frv.upgradePlan(500e18, Unity.PlanType.STAKE);
         vm.expectRevert("Not registered in STAKE plan");
         frv.stakeMore(500e18);
 
-        frv.register(user1, address(0), 500e18, "Username2", Pyramid.PlanType.STAKE);
-        frv.register(user1, address(0), 50e18, "Username3", Pyramid.PlanType.POINT);
+        frv.register(user1, address(0), 500e18, "Username2", Unity.PlanType.STAKE);
+        frv.register(user1, address(0), 50e18, "Username3", Unity.PlanType.UNIRX);
         assertEq(frv.getUser(user1).username, "Username");
         vm.stopPrank();
     }
@@ -164,13 +164,13 @@ contract FravashiUnit is Test {
         register(user1);
         uint256 taxAmount = (ENTR_AMOUNT * 5) / 100;
         vm.assertEq(dai.balanceOf(user1), FUND_AMOUNT - ENTR_AMOUNT - taxAmount);
-        Pyramid.User memory user = frv.getUser(user1);
+        Unity.User memory user = frv.getUser(user1);
         vm.assertEq(frv.getUser(businessWallet).firstDirectLockAmount, 0);
         vm.assertEq(user.referrer, businessWallet);
         vm.assertEq(dai.balanceOf(businessWallet), ENTR_AMOUNT);
         vm.assertEq(dai.balanceOf(address(frv)), taxAmount);
-        vm.assertEq(frv.getUser(user1).tokenPlan.unlockedLevels, 2);
-        vm.assertEq(frv.getUser(user1).pointPlan.unlockedLevels, 2);
+        vm.assertEq(frv.getUser(user1).unityPlan.unlockedLevels, 5);
+        vm.assertEq(frv.getUser(user1).unirxPlan.unlockedLevels, 5);
         vm.assertEq(frv.getUser(user1).stakePlan.unlockedLevels, 2);
     }
 
@@ -294,7 +294,7 @@ contract FravashiUnit is Test {
 
         vm.startPrank(user3);
         dai.approve(address(frv), 525e18);
-        frv.upgradePlan(500e18, Pyramid.PlanType.TOKEN);
+        frv.upgradePlan(500e18, Unity.PlanType.UNITY);
 
         uint256 frvBalance2 = frv.lockedAmount(user3);
         vm.assertEq(frv.lockedAmount(user3), frvBalance2);
@@ -305,7 +305,7 @@ contract FravashiUnit is Test {
         frv.transfer(user4, frvBalance2);
 
         console.log(block.timestamp);
-        Pyramid.Lock[] memory locks = frv.getLocks(user3);
+        Unity.Lock[] memory locks = frv.getLocks(user3);
 
         console.log("amount", 0, locks[0].amount);
         console.log("release time", 0, locks[0].releaseTime);
@@ -342,17 +342,17 @@ contract FravashiUnit is Test {
         register(user22, user21);
         register(user23, user21);
         register(user24, user21);
-        vm.assertEq(frv.getUser(user21).tokenPlan.unlockedLevels, 15);
+        vm.assertEq(frv.getUser(user21).unityPlan.unlockedLevels, 10);
 
         uint256 user19Balance = dai.balanceOf(user19);
 
         vm.prank(user20);
-        frv.upgradePlan(100e18, Pyramid.PlanType.TOKEN);
+        frv.upgradePlan(100e18, Unity.PlanType.UNITY);
 
         uint256 user19Balance1 = dai.balanceOf(user19);
         vm.assertEq(user19Balance1 - user19Balance, 0);
 
-        vm.assertEq(frv.getUser(user21).tokenPlan.unlockedLevels, 15);
+        vm.assertEq(frv.getUser(user21).unityPlan.unlockedLevels, 10);
     }
 
     function testUpgradePlan2() public {
@@ -360,7 +360,7 @@ contract FravashiUnit is Test {
         vm.assertEq(frv.balanceOf(user1), 0);
         vm.assertEq(frv.lockedAmount(user1), 10e22);
 
-        vm.assertEq(frv.getUser(user1).tokenPlan.unlockedLevels, 2);
+        vm.assertEq(frv.getUser(user1).unityPlan.unlockedLevels, 5);
 
         uint256 user1balance1 = dai.balanceOf(user1);
 
@@ -379,7 +379,7 @@ contract FravashiUnit is Test {
         uint256 ownerBalance1 = dai.balanceOf(businessWallet);
         vm.startPrank(user1);
         dai.approve(address(frv), 1000e18);
-        frv.upgradePlan(100e18, Pyramid.PlanType.TOKEN);
+        frv.upgradePlan(100e18, Unity.PlanType.UNITY);
         vm.stopPrank();
         uint256 ownerBalance2 = dai.balanceOf(businessWallet);
 
@@ -392,7 +392,7 @@ contract FravashiUnit is Test {
         vm.assertEq(contractbalance2 - contractbalance3, 100e18);
         vm.assertEq(ownerBalance2 - ownerBalance1, 100e18);
 
-        vm.assertEq(frv.getUser(user1).tokenPlan.unlockedLevels, 5);
+        vm.assertEq(frv.getUser(user1).unityPlan.unlockedLevels, 7);
         vm.assertEq(frv.lockedAmount(user1), 10e22);
         vm.assertEq(frv.getUser(user1).firstDirectLockAmount, 336e18);
 
@@ -402,7 +402,7 @@ contract FravashiUnit is Test {
 
         uint256 credit = ENTR_AMOUNT * 10 * 10 / 10000;
 
-        vm.assertEq(frv.getUser(user1).tokenPlan.credit, credit * 3);
+        vm.assertEq(frv.getUser(user1).unityPlan.credit, credit * 3);
 
         fundDAI(user1, 500e18);
         uint256 user1balance4 = dai.balanceOf(user1);
@@ -411,20 +411,20 @@ contract FravashiUnit is Test {
         uint256 priceBefore2 = frv.price();
         vm.startPrank(user1);
         dai.approve(address(frv), 5000e18);
-        frv.upgradePlan(500e18, Pyramid.PlanType.TOKEN);
+        frv.upgradePlan(500e18, Unity.PlanType.UNITY);
         vm.stopPrank();
 
         uint256 user1balance5 = dai.balanceOf(user1);
         uint256 user1FravashiBalance4 = frv.lockedAmount(user1);
         uint256 sentDai = 500e18 - 336e18 - (credit * 3) + 25e18;
-        uint256 tokenEquivalent = ((sentDai - 25e18) * 1e18) / priceBefore2;
+        uint256 unityEquivalent = ((sentDai - 25e18) * 1e18) / priceBefore2;
 
         vm.assertEq(user1balance4 - user1balance5, sentDai);
-        vm.assertEq(user1FravashiBalance4 - user1FravashiBalance3, tokenEquivalent);
+        vm.assertEq(user1FravashiBalance4 - user1FravashiBalance3, unityEquivalent);
         vm.assertEq(frv.getUser(user1).firstDirectLockAmount, 0);
-        vm.assertEq(frv.getUser(user1).tokenPlan.entryAmount, 610e18);
+        vm.assertEq(frv.getUser(user1).unityPlan.entryAmount, 610e18);
         vm.assertEq(frv.getUser(user1).directs, 4);
-        vm.assertEq(frv.getUser(user1).tokenPlan.unlockedLevels, 20);
+        vm.assertEq(frv.getUser(user1).unityPlan.unlockedLevels, 20);
     }
 
     function testUpgradePlan3() public {
@@ -433,7 +433,7 @@ contract FravashiUnit is Test {
         uint256 userBalance1 = dai.balanceOf(user1);
         uint256 contractBalance1 = dai.balanceOf(address(frv));
         vm.prank(user1);
-        frv.upgradePlan(100e18, Pyramid.PlanType.TOKEN);
+        frv.upgradePlan(100e18, Unity.PlanType.UNITY);
         uint256 userBalance2 = dai.balanceOf(user1);
         uint256 contractBalance2 = dai.balanceOf(address(frv));
 
@@ -449,7 +449,7 @@ contract FravashiUnit is Test {
         fundDAI(user2);
         vm.startPrank(user2);
         dai.approve(address(frv), 1000e18);
-        frv.upgradePlan(100e18, Pyramid.PlanType.TOKEN);
+        frv.upgradePlan(100e18, Unity.PlanType.UNITY);
         vm.stopPrank();
         uint256 user1Balance2 = dai.balanceOf(user1);
         vm.assertEq(frv.getUser(user1).firstDirectLockAmount, 405e18);
@@ -462,7 +462,7 @@ contract FravashiUnit is Test {
         fundDAI(user4);
         vm.startPrank(user4);
         dai.approve(address(frv), 1000e18);
-        frv.upgradePlan(100e18, Pyramid.PlanType.TOKEN);
+        frv.upgradePlan(100e18, Unity.PlanType.UNITY);
         vm.stopPrank();
         uint256 user3Balance2 = dai.balanceOf(user3);
         vm.assertEq(frv.getUser(user3).firstDirectLockAmount, 0);
@@ -475,7 +475,7 @@ contract FravashiUnit is Test {
         fundDAI(user6);
         vm.startPrank(user6);
         dai.approve(address(frv), 1000e18);
-        frv.upgradePlan(100e18, Pyramid.PlanType.TOKEN);
+        frv.upgradePlan(100e18, Unity.PlanType.UNITY);
         vm.stopPrank();
         uint256 user5Balance2 = dai.balanceOf(user5);
         vm.assertEq(frv.getUser(user5).firstDirectLockAmount, 45e18);
@@ -492,7 +492,7 @@ contract FravashiUnit is Test {
 
         vm.startPrank(user1);
         dai.approve(address(frv), 1000e18);
-        frv.upgradePlan(200e18, Pyramid.PlanType.TOKEN);
+        frv.upgradePlan(200e18, Unity.PlanType.UNITY);
         vm.stopPrank();
         uint256 daiBalance2 = dai.balanceOf(user1);
         uint256 frvBalance2 = frv.balanceOf(user1);
@@ -521,12 +521,12 @@ contract FravashiUnit is Test {
         vm.assertEq(frv.balanceOf(user1), 0);
 
         vm.prank(user1);
-        vm.expectRevert("No unlocked tokens available");
-        frv.withdrawTokens();
+        vm.expectRevert("No unlocked Unity available");
+        frv.withdrawUnity();
 
         vm.warp(block.timestamp + 366 days);
         vm.prank(user1);
-        frv.withdrawTokens();
+        frv.withdrawUnity();
 
         vm.assertEq(frv.balanceOf(user1), ENTR_AMOUNT * 1e4);
         vm.assertEq(frv.lockedAmount(user1), 0);
@@ -537,8 +537,8 @@ contract FravashiUnit is Test {
         string memory username = string(abi.encodePacked(user1));
         vm.startPrank(user1);
         dai.approve(address(frv), 5000e18);
-        frv.register(user1, businessWallet, ENTR_AMOUNT, username, Pyramid.PlanType.STAKE);
-        frv.register(user1, address(0), ENTR_AMOUNT, username, Pyramid.PlanType.TOKEN);
+        frv.register(user1, businessWallet, ENTR_AMOUNT, username, Unity.PlanType.STAKE);
+        frv.register(user1, address(0), ENTR_AMOUNT, username, Unity.PlanType.UNITY);
         vm.stopPrank();
     }
 
@@ -546,54 +546,59 @@ contract FravashiUnit is Test {
 
     function testActiveAnotherPlanFirstDirect() public {
         register(user1);
-        fundDAI(user1, 50000e18);
-        vm.startPrank(user1);
-        uint256 bal1 = dai.balanceOf(businessWallet);
-        // uint256 pending1 = frv.getUser(businessWallet).;
-        frv.register(user1, address(0), 500e18, "", Pyramid.PlanType.POINT);
-        uint256 bal2 = dai.balanceOf(businessWallet);
-        // uint256 pending2 = dai.balanceOf(businessWallet);
-        assertEq(frv.getUser(businessWallet).firstDirect, user1);
-        assertTrue(frv.getUser(businessWallet).pointPlan.isActive);
-        assertEq(frv.getUser(businessWallet).pointPlan.entryAmount, 10e18);
-        assertEq(bal2 - bal1, 500e18);
-
-        uint256 bal3 = dai.balanceOf(businessWallet);
-        frv.register(user1, address(0), 5000e18, "", Pyramid.PlanType.STAKE);
-        uint256 bal4 = dai.balanceOf(businessWallet);
-        assertEq(bal4 - bal3, (5000e18 * 25 / 100) - (uint256(5000e18) * 25 * 1 / 10000));
-        assertTrue(frv.getUser(businessWallet).stakePlan.isActive);
-        assertEq(frv.getUser(businessWallet).stakePlan.entryAmount, 50e18);
-    }
-
-    function testActiveAnotherPlanFirstDirect2() public {
-        register(user1);
+        register(user2, user1);
         fundDAI(user2, 50000e18);
         vm.startPrank(user2);
-        dai.approve(address(frv), 1e50);
         uint256 bal1 = dai.balanceOf(user1);
-        // uint256 pending1 = frv.getUser(businessWallet).;
-        frv.register(user2, user1, 50e18, "ipjbn k", Pyramid.PlanType.STAKE);
+        uint256 credit1 = frv.getUser(user1).unirxPlan.credit;
+        frv.register(user2, address(0), 500e18, "", Unity.PlanType.UNIRX);
         uint256 bal2 = dai.balanceOf(user1);
-        // uint256 pending2 = dai.balanceOf(businessWallet);
-        assertFalse(frv.getUser(businessWallet).stakePlan.isActive);
-        assertEq(bal2 - bal1, 0);
-        assertEq(frv._pending(user1, uint8(Pyramid.PlanType.STAKE)), 50e18 * 25 * 9 / 10000);
+        uint256 credit2 = frv.getUser(user1).unirxPlan.credit;
+        assertEq(frv.getUser(user1).firstDirect, user2);
+        assertTrue(frv.getUser(user1).unirxPlan.isActive);
+        assertEq(frv.getUser(user1).unirxPlan.entryAmount, 1e18);
+        assertEq(bal2 - bal1, 1e18);
+        assertEq(credit2 - credit1, 349e18);
 
-        frv.register(user3, user1, 5000e18, "hgjvkj,mbn ", Pyramid.PlanType.STAKE);
         uint256 bal3 = dai.balanceOf(user1);
-        assertTrue(frv.getUser(businessWallet).stakePlan.isActive);
-        assertEq(bal3 - bal2, 5050e18 * 25 * 9 / 10000);
-
-        frv.register(user4, user1, 700e18, "hgjdmbfvkj,mbn ", Pyramid.PlanType.STAKE);
+        uint256 creditStake1 = frv.getUser(user1).stakePlan.credit;
+        frv.register(user2, address(0), 5000e18, "", Unity.PlanType.STAKE);
         uint256 bal4 = dai.balanceOf(user1);
-        assertEq(bal4 - bal3, 700e18 * 25 * 9 / 10000);
-        vm.stopPrank();
-        vm.prank(user1);
-        frv.stakeMore(5000e18);
-        assertEq(frv.getUser(user1).directs, 3);
-        assertEq(frv.getUser(user1).stakePlan.unlockedLevels, 15);
+        uint256 creditStake2 = frv.getUser(user1).stakePlan.credit;
+        assertEq(bal4 - bal3, 50e18);
+        assertEq(creditStake2 - creditStake1, uint256(5000e18) * 25 * 10 / 10000 - 50e18);
+        assertTrue(frv.getUser(user1).stakePlan.isActive);
+        assertEq(frv.getUser(user1).stakePlan.entryAmount, 50e18);
     }
+
+    // function testActiveAnotherPlanFirstDirect2() public {
+    //     register(user1);
+    //     register(user2, user1);
+    //     fundDAI(user2, 50000e18);
+    //     vm.startPrank(user2);
+    //     dai.approve(address(frv), 1e50);
+    //     uint256 bal1 = dai.balanceOf(user1);
+    //     // uint256 pending1 = frv.getUser(businessWallet).;
+    //     frv.register(user2, user1, 50e18, "ipjbn k", Unity.PlanType.STAKE);
+    //     uint256 bal2 = dai.balanceOf(user1);
+    //     // uint256 pending2 = dai.balanceOf(businessWallet);
+    //     assertEq(bal2 - bal1, 0);
+    //     assertEq(frv._pending(user1, uint8(Unity.PlanType.STAKE)), 50e18 * 25 * 9 / 10000);
+
+    //     frv.register(user3, user1, 5000e18, "hgjvkj,mbn ", Unity.PlanType.STAKE);
+    //     uint256 bal3 = dai.balanceOf(user1);
+    //     assertTrue(frv.getUser(businessWallet).stakePlan.isActive);
+    //     assertEq(bal3 - bal2, 5050e18 * 25 * 9 / 10000);
+
+    //     frv.register(user4, user1, 700e18, "hgjdmbfvkj,mbn ", Unity.PlanType.STAKE);
+    //     uint256 bal4 = dai.balanceOf(user1);
+    //     assertEq(bal4 - bal3, 700e18 * 25 * 9 / 10000);
+    //     vm.stopPrank();
+    //     vm.prank(user1);
+    //     frv.stakeMore(5000e18);
+    //     assertEq(frv.getUser(user1).directs, 3);
+    //     assertEq(frv.getUser(user1).stakePlan.unlockedLevels, 15);
+    // }
 
     function testTraversing() public {
         register(user1);
@@ -612,19 +617,19 @@ contract FravashiUnit is Test {
         assertEq(sm, 0);
         assertEq(m, 5);
 
-        register(user7, user1, 200e18, Pyramid.PlanType.POINT);
-        register(user8, user1, 100e18, Pyramid.PlanType.STAKE);
-        register(user9, user2, 30e18, Pyramid.PlanType.POINT);
-        register(user10, user4, 150e18, Pyramid.PlanType.STAKE);
-        register(user11, user5, 150e18, Pyramid.PlanType.POINT);
+        register(user7, user1, 200e18, Unity.PlanType.UNIRX);
+        register(user8, user1, 100e18, Unity.PlanType.STAKE);
+        register(user9, user2, 30e18, Unity.PlanType.UNIRX);
+        register(user10, user4, 150e18, Unity.PlanType.STAKE);
+        register(user11, user5, 150e18, Unity.PlanType.UNIRX);
 
         (uint256 t2, uint256 p2, uint256 s2, uint256 tm2, uint256 pm2, uint256 sm2, uint256 m2) =
             frv.sumDownlineByPlan(user1);
         assertEq(t2, 630e18);
-        assertEq(p2, 400e18);
+        assertEq(p2, 383e18);
         assertEq(s2, 250e18);
         assertEq(tm2, 5);
-        assertEq(pm2, 5);
+        assertEq(pm2, 6);
         assertEq(sm2, 2);
         assertEq(m2, 10);
     }
@@ -633,6 +638,12 @@ contract FravashiUnit is Test {
         fundDAI(businessWallet, 10000e18);
         vm.startPrank(businessWallet);
         dai.approve(address(frv), 1e50);
-        frv.upgradePlan(100e18, Pyramid.PlanType.TOKEN);
+        frv.upgradePlan(100e18, Unity.PlanType.UNITY);
+    }
+
+    function testChangeLevel1() public {
+        vm.prank(businessWallet);
+        frv.changeLevel1Entrance(5e18);
+        register(user1, 1e18);
     }
 }

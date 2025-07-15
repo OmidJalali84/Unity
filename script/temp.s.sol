@@ -2,7 +2,7 @@
 pragma solidity 0.8.22;
 
 import "forge-std/Script.sol";
-import "../src/Pyramid.sol";
+import "../src/Unity.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
 interface IPyramid {

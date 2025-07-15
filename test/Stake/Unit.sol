@@ -3,11 +3,11 @@ pragma solidity 0.8.22;
 
 import {Test} from "forge-std/Test.sol";
 import {console} from "forge-std/console.sol";
-import {Pyramid} from "../../src/Pyramid.sol";
+import {Unity} from "../../src/Unity.sol";
 import {DAI} from "../mocks/DAI.sol";
 
 contract StakeUnitTest is Test {
-    Pyramid frv;
+    Unity frv;
     DAI dai;
 
     address owner = address(1);
@@ -46,7 +46,7 @@ contract StakeUnitTest is Test {
 
     function setUp() public {
         dai = new DAI(daiHolder, 1e50);
-        frv = new Pyramid(businessWallet, address(dai), supportWallet);
+        frv = new Unity(businessWallet, address(dai), supportWallet);
 
         vm.prank(daiHolder);
         dai.transfer(supportWallet, 1e30);
@@ -71,7 +71,7 @@ contract StakeUnitTest is Test {
         uint256 supportBalance1 = dai.balanceOf(supportWallet);
         vm.startPrank(user1);
         dai.approve(address(frv), 1e30);
-        frv.register(user1, businessWallet, 5000e18, "Hiiii", Pyramid.PlanType.STAKE);
+        frv.register(user1, businessWallet, 5000e18, "Hiiii", Unity.PlanType.STAKE);
         vm.stopPrank();
         uint256 userbalance2 = dai.balanceOf(user1);
         uint256 supportBalance2 = dai.balanceOf(supportWallet);
@@ -103,7 +103,7 @@ contract StakeUnitTest is Test {
         fundDAI(user1, 10000e18);
         vm.startPrank(user1);
         dai.approve(address(frv), 1e30);
-        frv.register(user1, businessWallet, 5000e18, "Hiiii", Pyramid.PlanType.STAKE);
+        frv.register(user1, businessWallet, 5000e18, "Hiiii", Unity.PlanType.STAKE);
         frv.stakeMore(1000e18);
         vm.stopPrank();
     }
@@ -112,14 +112,14 @@ contract StakeUnitTest is Test {
         fundDAI(user1, 10000e18);
         vm.startPrank(user1);
         dai.approve(address(frv), 1e30);
-        frv.register(user1, businessWallet, 5000e18, "Hiiii", Pyramid.PlanType.STAKE);
+        frv.register(user1, businessWallet, 5000e18, "Hiiii", Unity.PlanType.STAKE);
         vm.stopPrank();
 
         uint256 balance1 = dai.balanceOf(user1);
         fundDAI(user2, 5000e18);
         vm.startPrank(user2);
         dai.approve(address(frv), 1e30);
-        frv.register(user2, user1, 1000e18, "Hiiii2", Pyramid.PlanType.STAKE);
+        frv.register(user2, user1, 1000e18, "Hiiii2", Unity.PlanType.STAKE);
         vm.stopPrank();
         uint256 balance2 = dai.balanceOf(user1);
 
@@ -130,7 +130,7 @@ contract StakeUnitTest is Test {
         fundDAI(user1, 5000e18);
         vm.startPrank(user1);
         dai.approve(address(frv), 1e30);
-        frv.register(user1, businessWallet, 5000e18, "Hiiii", Pyramid.PlanType.STAKE);
+        frv.register(user1, businessWallet, 5000e18, "Hiiii", Unity.PlanType.STAKE);
         vm.stopPrank();
 
         vm.prank(businessWallet);
@@ -159,17 +159,57 @@ contract StakeUnitTest is Test {
     }
 
     function testLongTimeStake() public {
-        fundDAI(businessWallet, 50000e18);
-        vm.startPrank(businessWallet);
+        fundDAI(user1, 50000e18);
+        vm.startPrank(user1);
         dai.approve(address(frv), 1e30);
-        frv.register(businessWallet, businessWallet, 5000e18, "Hiiii", Pyramid.PlanType.STAKE);
+        frv.register(user1, businessWallet, 5000e18, "Hiiii", Unity.PlanType.STAKE);
         vm.stopPrank();
 
         vm.prank(businessWallet);
         frv.openClaim();
 
         vm.warp(block.timestamp + 30 days);
-        vm.prank(businessWallet);
+        vm.prank(user1);
         frv.claimRewards();
+    }
+
+    function testClosePositionsAfter3X() public {
+        fundDAI(user1, 50000e18);
+        vm.startPrank(user1);
+        dai.approve(address(frv), 1e30);
+        frv.register(user1, businessWallet, 100e18, "Hiiii", Unity.PlanType.STAKE);
+        frv.stakeMore(50e18);
+        frv.stakeMore(150e18);
+        vm.stopPrank();
+
+        assertEq(frv.getUser(user1).stakePlan.entryAmount, 300e18);
+        assertEq(frv.getUserStakes(user1).length, 3);
+
+        vm.warp(60 days);
+        vm.prank(businessWallet);
+        frv.openClaim();
+        uint256 bal1 = dai.balanceOf(user1);
+        vm.prank(user1);
+        frv.claimRewards();
+        uint256 bal2 = dai.balanceOf(user1);
+        vm.assertGt(bal2, bal1);
+
+        fundDAI(user2, 100000e18);
+        vm.startPrank(user2);
+        dai.approve(address(frv), 1e30);
+        frv.register(user2, user1, 50000e18, "Hiiiii", Unity.PlanType.STAKE);
+        vm.stopPrank();
+
+        assertEq(frv.getUserStakes(user1).length, 0);
+        assertEq(frv.getUser(user1).stakePlan.totalReward, 1125e18);
+
+        uint256 bal3 = dai.balanceOf(user1);
+        uint256 credit1 = frv.getUser(user1).stakePlan.credit;
+        vm.prank(user2);
+        frv.stakeMore(1000e18);
+        uint256 bal4 = dai.balanceOf(user1);
+        uint256 credit2 = frv.getUser(user1).stakePlan.credit;
+        assertEq(bal4 - bal3, 0);
+        assertEq(credit2 - credit1, 25e18);
     }
 }

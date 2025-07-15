@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.22;
 
-import {Pyramid} from "../../../../src/Pyramid.sol";
+import {Unity} from "../../../../src/Unity.sol";
 import {Test} from "forge-std/Test.sol";
 import {console} from "forge-std/console.sol";
 import {DAI} from "../../mocks/DAI.sol";
 
 contract HandlerReferral is Test {
-    Pyramid frv;
+    Unity frv;
     DAI dai;
     address defi = address(1000);
     address businessWallet = address(2);
@@ -17,7 +17,7 @@ contract HandlerReferral is Test {
     constructor() {
         dai = new DAI(daiHolder, type(uint256).max);
 
-        frv = new Pyramid(businessWallet, address(dai), supportWallet);
+        frv = new Unity(businessWallet, address(dai), supportWallet);
 
         vm.startPrank(daiHolder);
         dai.approve(address(frv), type(uint256).max);
@@ -49,17 +49,16 @@ contract HandlerReferral is Test {
         uint256 rand2 = uint256(keccak256(abi.encodePacked(block.timestamp, registeredUsers.length)));
         uint256 chosenIndex2 = rand2 % 3;
 
-        Pyramid.PlanType plan = chosenIndex2 == 0
-            ? Pyramid.PlanType.TOKEN
-            : chosenIndex2 == 0 ? Pyramid.PlanType.POINT : Pyramid.PlanType.STAKE;
+        Unity.PlanType plan =
+            chosenIndex2 == 0 ? Unity.PlanType.UNITY : chosenIndex2 == 0 ? Unity.PlanType.UNIRX : Unity.PlanType.STAKE;
 
-        if (plan == Pyramid.PlanType.TOKEN) {
-            vm.assume(!frv.getUser(user).tokenPlan.isActive);
+        if (plan == Unity.PlanType.UNITY) {
+            vm.assume(!frv.getUser(user).unityPlan.isActive);
         }
-        if (plan == Pyramid.PlanType.POINT) {
-            vm.assume(!frv.getUser(user).pointPlan.isActive);
+        if (plan == Unity.PlanType.UNIRX) {
+            vm.assume(!frv.getUser(user).unityPlan.isActive);
         }
-        if (plan == Pyramid.PlanType.STAKE) {
+        if (plan == Unity.PlanType.STAKE) {
             vm.assume(!frv.getUser(user).stakePlan.isActive);
         }
         vm.prank(daiHolder);

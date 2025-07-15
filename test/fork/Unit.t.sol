@@ -4,11 +4,11 @@ pragma solidity 0.8.22;
 import {Test} from "forge-std/Test.sol";
 import {console} from "forge-std/console.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
-import {Pyramid} from "../../src/Pyramid.sol";
+import {Unity} from "../../src/Unity.sol";
 
 interface IPyramid {
     function claimRewards() external;
-    function upgradePlan(uint256, Pyramid.PlanType) external;
+    function upgradePlan(uint256, Unity.PlanType) external;
     function owner() external view returns (address);
 }
 
