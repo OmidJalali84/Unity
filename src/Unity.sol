@@ -88,21 +88,21 @@ contract Unity is ERC20, Ownable, Pausable {
     uint256 public constant DIVIDE = 100;
     bool public swapOpenForAll;
 
-    uint256 public constant PRICE_DECIMALS = 1e18;
+    uint256 public constant PRICE_DECIMALS = 1e6;
     uint256 public daiLiquidity;
 
-    uint256 public LEVEL1_ENTRANCE = 1e18;
-    uint256 private constant LEVEL2_ENTRANCE = 50e18;
-    uint256 private constant LEVEL3_ENTRANCE = 150e18;
-    uint256 private constant LEVEL4_ENTRANCE = 500e18;
+    uint256 public LEVEL1_ENTRANCE = 1e6;
+    uint256 private constant LEVEL2_ENTRANCE = 50e6;
+    uint256 private constant LEVEL3_ENTRANCE = 150e6;
+    uint256 private constant LEVEL4_ENTRANCE = 500e6;
 
-    uint256 public LEVEL1_ENTRANCE_STAKE = 50e18;
-    uint256 private constant LEVEL2_ENTRANCE_STAKE = 500e18;
-    uint256 private constant LEVEL3_ENTRANCE_STAKE = 1000e18;
-    uint256 private constant LEVEL4_ENTRANCE_STAKE = 5000e18;
-    uint256 private constant LEVEL5_ENTRANCE_STAKE = 10000e18;
+    uint256 public LEVEL1_ENTRANCE_STAKE = 50e6;
+    uint256 private constant LEVEL2_ENTRANCE_STAKE = 500e6;
+    uint256 private constant LEVEL3_ENTRANCE_STAKE = 1000e6;
+    uint256 private constant LEVEL4_ENTRANCE_STAKE = 5000e6;
+    uint256 private constant LEVEL5_ENTRANCE_STAKE = 10000e6;
 
-    uint256 public constant MONTH_SECONDS = 2 minutes;
+    uint256 public constant MONTH_SECONDS = 29 days;
     uint256 public constant MAX_REWARD_BP = 20000;
     uint256 public rewardRateBP = 1000;
 
@@ -199,27 +199,9 @@ contract Unity is ERC20, Ownable, Pausable {
             firstDirectLockAmount: 0,
             directs: 0,
             directsAddresses: new address[](0),
-            unityPlan: PlanInfo({
-                isActive: true,
-                entryAmount: LEVEL4_ENTRANCE,
-                unlockedLevels: 20,
-                totalReward: 0,
-                credit: 0
-            }),
-            unirxPlan: PlanInfo({
-                isActive: true,
-                entryAmount: LEVEL4_ENTRANCE,
-                unlockedLevels: 20,
-                totalReward: 0,
-                credit: 0
-            }),
-            stakePlan: PlanInfo({
-                isActive: true,
-                entryAmount: LEVEL4_ENTRANCE_STAKE,
-                unlockedLevels: 20,
-                totalReward: 0,
-                credit: 0
-            })
+            unityPlan: PlanInfo({isActive: true, entryAmount: 50000e6, unlockedLevels: 20, totalReward: 0, credit: 0}),
+            unirxPlan: PlanInfo({isActive: true, entryAmount: 1000e6, unlockedLevels: 20, totalReward: 0, credit: 0}),
+            stakePlan: PlanInfo({isActive: true, entryAmount: 5000e6, unlockedLevels: 20, totalReward: 0, credit: 0})
         });
         usernameToAddressMapping["Unity"] = _initialOwner;
         startingDate = block.timestamp;
@@ -483,7 +465,7 @@ contract Unity is ERC20, Ownable, Pausable {
     function upgradePlan(uint256 upgradeAmount, PlanType planToUpgrade) external {
         User storage user = userInfo[msg.sender];
         require(user.userAddress != address(0), "Not a user");
-        require(upgradeAmount >= 10e18, "Upgrade amount must be at least $10");
+        require(upgradeAmount >= 10e6, "Upgrade amount must be at least $10");
 
         if (planToUpgrade == PlanType.UNITY) {
             require(user.unityPlan.isActive, "Not in UNITY plan");
