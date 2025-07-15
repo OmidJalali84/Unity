@@ -16,7 +16,7 @@ contract Unity is ERC20, Ownable, Pausable {
     // =============================================================
 
     event SwapOpened(uint256 time);
-    event Swap(bool isUnityToDAI, address caller, address receiver, uint256 inputAmount, uint256 outputAmount);
+    event Swap(bool isUnityToUSDT, address caller, address receiver, uint256 inputAmount, uint256 outputAmount);
     event Register(address indexed user, address indexed referrer, uint256 amount, string username, PlanType plan);
     event UpgradePlan(address indexed user, uint256 amount, PlanType plan);
     event AddLiquidity(address provider, uint256 amount);
@@ -67,7 +67,7 @@ contract Unity is ERC20, Ownable, Pausable {
     }
 
     struct Stake {
-        uint256 amount; // DAI staked
+        uint256 amount; // USDT staked
         uint256 startTimestamp; // when stake began
         uint256 lastClaim; // when stake began
         uint256 rewardClaimed; // cumulative rewards already withdrawn
@@ -77,7 +77,7 @@ contract Unity is ERC20, Ownable, Pausable {
     //                         STATE VARIABLES
     // =============================================================
 
-    IERC20 public immutable dai;
+    IERC20 public immutable usdt;
     UnirxToken public immutable unirxToken;
 
     uint256 public constant LOCK_DURATION = 365 days;
@@ -89,7 +89,7 @@ contract Unity is ERC20, Ownable, Pausable {
     bool public swapOpenForAll;
 
     uint256 public constant PRICE_DECIMALS = 1e6;
-    uint256 public daiLiquidity;
+    uint256 public usdtLiquidity;
 
     uint256 public LEVEL1_ENTRANCE = 1e6;
     uint256 private constant LEVEL2_ENTRANCE = 50e6;
@@ -180,11 +180,11 @@ contract Unity is ERC20, Ownable, Pausable {
     //                         CONSTRUCTOR
     // =============================================================
 
-    constructor(address _initialOwner, address _daiAddress, address _supportiveWallet, address _feeWallet)
+    constructor(address _initialOwner, address _usdtAddress, address _supportiveWallet, address _feeWallet)
         ERC20("Unity", "UNITY")
         Ownable(_initialOwner)
     {
-        dai = IERC20(_daiAddress);
+        usdt = IERC20(_usdtAddress);
         unirxToken = new UnirxToken();
         supportiveWallet = _supportiveWallet;
         feeWallet = _feeWallet;
@@ -213,10 +213,10 @@ contract Unity is ERC20, Ownable, Pausable {
     //                      SWAP FUNCTIONALITY
     // =============================================================
 
-    /// @notice Adds liquidity to the contract by transferring dai.
+    /// @notice Adds liquidity to the contract by transferring usdt.
     function addLiquidity(uint256 amount) external {
-        dai.safeTransferFrom(msg.sender, address(this), amount);
-        daiLiquidity += amount;
+        usdt.safeTransferFrom(msg.sender, address(this), amount);
+        usdtLiquidity += amount;
 
         emit AddLiquidity(msg.sender, amount);
     }
@@ -248,41 +248,41 @@ contract Unity is ERC20, Ownable, Pausable {
         LEVEL1_ENTRANCE_STAKE = newEntrance;
     }
 
-    /// @notice Main swap function: swaps between Unity tokens and dai.
+    /// @notice Main swap function: swaps between Unity tokens and usdt.
     /// @param receiver The address receiving the swapped tokens.
-    /// @param isUnitytoDAI If true, swaps Unity for dai; otherwise swaps dai for Unity.
+    /// @param isUnitytoUSDT If true, swaps Unity for usdt; otherwise swaps usdt for Unity.
     /// @param inputAmount The amount of tokens to swap.
-    function swap(address receiver, bool isUnitytoDAI, uint256 inputAmount) external validateSwap(receiver) {
-        if (isUnitytoDAI) {
-            _swapUnityForDAI(receiver, inputAmount);
+    function swap(address receiver, bool isUnitytoUSDT, uint256 inputAmount) external validateSwap(receiver) {
+        if (isUnitytoUSDT) {
+            _swapUnityForUSDT(receiver, inputAmount);
         } else {
-            _swapDAIForUnity(receiver, inputAmount);
+            _swapUSDTForUnity(receiver, inputAmount);
         }
     }
 
-    /// @notice Internal function to swap Unity tokens for dai.
-    function _swapUnityForDAI(address receiver, uint256 unityAmount) internal {
-        uint256 daiAmount = (unityAmount * price()) / PRICE_DECIMALS;
-        uint256 fee = _calculateSwapFee(daiAmount, false);
-        require(daiAmount > fee, "Invalid output. Increase input amount");
+    /// @notice Internal function to swap Unity tokens for usdt.
+    function _swapUnityForUSDT(address receiver, uint256 unityAmount) internal {
+        uint256 usdtAmount = (unityAmount * price()) / PRICE_DECIMALS;
+        uint256 fee = _calculateSwapFee(usdtAmount, false);
+        require(usdtAmount > fee, "Invalid output. Increase input amount");
         _burn(msg.sender, unityAmount);
-        uint256 amountToTransfer = daiAmount - fee;
-        dai.safeTransfer(receiver, amountToTransfer);
-        daiLiquidity -= amountToTransfer;
+        uint256 amountToTransfer = usdtAmount - fee;
+        usdt.safeTransfer(receiver, amountToTransfer);
+        usdtLiquidity -= amountToTransfer;
 
-        emit Swap(true, msg.sender, receiver, unityAmount, daiAmount);
+        emit Swap(true, msg.sender, receiver, unityAmount, usdtAmount);
     }
 
-    /// @notice Internal function to swap dai for Unity tokens.
-    function _swapDAIForUnity(address receiver, uint256 daiAmount) internal {
-        uint256 unityAmount = (daiAmount * PRICE_DECIMALS) / price();
-        uint256 fee = _calculateSwapFee(daiAmount, true);
+    /// @notice Internal function to swap usdt for Unity tokens.
+    function _swapUSDTForUnity(address receiver, uint256 usdtAmount) internal {
+        uint256 unityAmount = (usdtAmount * PRICE_DECIMALS) / price();
+        uint256 fee = _calculateSwapFee(usdtAmount, true);
         require(unityAmount > 0, "Invalid output. Increase input amount");
         _mint(receiver, unityAmount);
-        uint256 amountToTransfer = daiAmount + fee;
-        dai.safeTransferFrom(msg.sender, address(this), amountToTransfer);
-        daiLiquidity += amountToTransfer;
-        emit Swap(false, msg.sender, receiver, daiAmount, unityAmount);
+        uint256 amountToTransfer = usdtAmount + fee;
+        usdt.safeTransferFrom(msg.sender, address(this), amountToTransfer);
+        usdtLiquidity += amountToTransfer;
+        emit Swap(false, msg.sender, receiver, usdtAmount, unityAmount);
     }
 
     /// @notice Calculates the fee for a swap.
@@ -295,7 +295,7 @@ contract Unity is ERC20, Ownable, Pausable {
         if (totalSupply() == 0) {
             return PRICE_DECIMALS / 10000;
         }
-        return (daiLiquidity * PRICE_DECIMALS) / totalSupply();
+        return (usdtLiquidity * PRICE_DECIMALS) / totalSupply();
     }
 
     // =============================================================
@@ -357,7 +357,7 @@ contract Unity is ERC20, Ownable, Pausable {
      * @notice Registers a user for a specific plan or adds a new plan to an existing user.
      * @param _user The address of the new user.
      * @param _referrer The address of the referrer.
-     * @param registrationAmount The amount of DAI for registration.
+     * @param registrationAmount The amount of USDT for registration.
      * @param username The desired username (only used if the user is new).
      * @param plan The plan to register for (UNITY, UNIRX, or STAKE).
      */
@@ -377,8 +377,8 @@ contract Unity is ERC20, Ownable, Pausable {
             uint256 priceBeforeAction = price();
             uint256 fee = (registrationAmount * REGISTRATION_FEE) / 100;
             uint256 amountToTransfer = registrationAmount + fee;
-            daiLiquidity += fee;
-            dai.safeTransferFrom(msg.sender, address(this), amountToTransfer);
+            usdtLiquidity += fee;
+            usdt.safeTransferFrom(msg.sender, address(this), amountToTransfer);
 
             if (userInfo[_referrer].firstDirect == address(0) || userInfo[_referrer].firstDirect == _user) {
                 userInfo[_referrer].firstDirect = _user;
@@ -390,7 +390,7 @@ contract Unity is ERC20, Ownable, Pausable {
             user.unityPlan.isActive = true;
             user.unityPlan.entryAmount = registrationAmount;
         } else if (plan == PlanType.UNIRX) {
-            dai.safeTransferFrom(msg.sender, address(this), registrationAmount);
+            usdt.safeTransferFrom(msg.sender, address(this), registrationAmount);
             if (userInfo[_referrer].firstDirect == address(0) || userInfo[_referrer].firstDirect == _user) {
                 userInfo[_referrer].firstDirect = _user;
                 _handleFirstReferralAction(_referrer, registrationAmount, plan);
@@ -403,8 +403,8 @@ contract Unity is ERC20, Ownable, Pausable {
         } else {
             // PlanType.STAKE
             uint256 amountToDistribute = (registrationAmount * 25) / 100;
-            dai.safeTransferFrom(msg.sender, supportiveWallet, registrationAmount - amountToDistribute);
-            dai.safeTransferFrom(msg.sender, address(this), amountToDistribute);
+            usdt.safeTransferFrom(msg.sender, supportiveWallet, registrationAmount - amountToDistribute);
+            usdt.safeTransferFrom(msg.sender, address(this), amountToDistribute);
             _distributeRewards(msg.sender, _referrer, amountToDistribute, plan);
 
             if (userInfo[_referrer].directs == 0) {
@@ -424,7 +424,7 @@ contract Unity is ERC20, Ownable, Pausable {
         }
         uint256 pending = _pending[_user][uint8(plan)];
         if (pending > 0) {
-            dai.safeTransfer(_user, pending);
+            usdt.safeTransfer(_user, pending);
             _pending[_user][uint8(plan)] = 0;
         }
 
@@ -459,7 +459,7 @@ contract Unity is ERC20, Ownable, Pausable {
 
     /**
      * @notice Upgrades a user's investment in a specific plan.
-     * @param upgradeAmount The additional amount of DAI to invest.
+     * @param upgradeAmount The additional amount of USDT to invest.
      * @param planToUpgrade The plan to which the upgrade applies.
      */
     function upgradePlan(uint256 upgradeAmount, PlanType planToUpgrade) external {
@@ -507,28 +507,28 @@ contract Unity is ERC20, Ownable, Pausable {
     //                           Stake
     // =============================================================
 
-    function stakeMore(uint256 daiAmount) external whenNotPaused {
-        require(daiAmount >= LEVEL1_ENTRANCE_STAKE, "Cannot stake less than level 1 entrance");
+    function stakeMore(uint256 usdtAmount) external whenNotPaused {
+        require(usdtAmount >= LEVEL1_ENTRANCE_STAKE, "Cannot stake less than level 1 entrance");
         User storage user = userInfo[msg.sender];
         require(user.stakePlan.isActive, "Not registered in STAKE plan");
 
         uint256 stakeCredit = user.stakePlan.credit;
-        if (stakeCredit < daiAmount) {
-            dai.safeTransferFrom(msg.sender, address(this), daiAmount - stakeCredit);
+        if (stakeCredit < usdtAmount) {
+            usdt.safeTransferFrom(msg.sender, address(this), usdtAmount - stakeCredit);
             user.stakePlan.credit = 0;
         } else {
-            user.stakePlan.credit -= daiAmount;
+            user.stakePlan.credit -= usdtAmount;
         }
-        uint256 amountToDistribute = (daiAmount * 25) / 100;
-        dai.safeTransfer(supportiveWallet, daiAmount - amountToDistribute);
+        uint256 amountToDistribute = (usdtAmount * 25) / 100;
+        usdt.safeTransfer(supportiveWallet, usdtAmount - amountToDistribute);
 
-        user.stakePlan.entryAmount += daiAmount;
+        user.stakePlan.entryAmount += usdtAmount;
         user.stakePlan.unlockedLevels = _getUnlockedLevels(msg.sender, PlanType.STAKE);
 
         _distributeRewards(msg.sender, user.referrer, amountToDistribute, PlanType.STAKE);
 
         userStakes[msg.sender].push(
-            Stake({amount: daiAmount, startTimestamp: block.timestamp, lastClaim: block.timestamp, rewardClaimed: 0})
+            Stake({amount: usdtAmount, startTimestamp: block.timestamp, lastClaim: block.timestamp, rewardClaimed: 0})
         );
     }
 
@@ -578,7 +578,7 @@ contract Unity is ERC20, Ownable, Pausable {
 
         require(toPay > 0, "Nothing to claim");
 
-        dai.safeTransferFrom(supportiveWallet, msg.sender, toPay);
+        usdt.safeTransferFrom(supportiveWallet, msg.sender, toPay);
         emit RewardClaimed(msg.sender, toPay);
     }
 
@@ -604,42 +604,42 @@ contract Unity is ERC20, Ownable, Pausable {
 
             if (!referrer.unityPlan.isActive) {
                 uint256 ownerShare = amount * 10 / 100;
-                dai.safeTransfer(feeWallet, ownerShare);
+                usdt.safeTransfer(feeWallet, ownerShare);
                 _pending[referrerAddr][uint8(plan)] += (amount - ownerShare);
                 _tryActivate(referrer, plan);
             } else if (referrerEntryAmount >= amount) {
                 uint256 ownerShare = amount * 10 / 100;
-                dai.safeTransfer(feeWallet, ownerShare);
-                dai.safeTransfer(referrerAddr, amount - ownerShare);
+                usdt.safeTransfer(feeWallet, ownerShare);
+                usdt.safeTransfer(referrerAddr, amount - ownerShare);
                 userInfo[referrerAddr].unityPlan.totalReward += (amount - ownerShare);
             } else {
                 uint256 ownerShare1 = referrerEntryAmount * 10 / 100;
-                dai.safeTransfer(referrerAddr, referrerEntryAmount - ownerShare1);
+                usdt.safeTransfer(referrerAddr, referrerEntryAmount - ownerShare1);
                 userInfo[referrerAddr].unityPlan.totalReward += (referrerEntryAmount - ownerShare1);
                 uint256 diff = (amount - referrerEntryAmount);
                 uint256 ownerShare2 = diff * 10 / 100;
-                dai.safeTransfer(feeWallet, ownerShare1 + ownerShare2);
+                usdt.safeTransfer(feeWallet, ownerShare1 + ownerShare2);
                 userInfo[referrerAddr].firstDirectLockAmount += (diff - ownerShare2);
             }
         } else {
             uint256 referrerEntryAmount = userInfo[referrerAddr].unirxPlan.entryAmount;
             if (!referrer.unirxPlan.isActive) {
                 uint256 ownerShare = amount * 30 / 100;
-                dai.safeTransfer(feeWallet, ownerShare);
+                usdt.safeTransfer(feeWallet, ownerShare);
                 _pending[referrerAddr][uint8(plan)] += (amount - ownerShare);
                 _tryActivate(referrer, plan);
             } else if (referrerEntryAmount >= amount) {
                 uint256 ownerShare = amount * 30 / 100;
-                dai.safeTransfer(feeWallet, ownerShare);
-                dai.safeTransfer(referrerAddr, amount - ownerShare);
+                usdt.safeTransfer(feeWallet, ownerShare);
+                usdt.safeTransfer(referrerAddr, amount - ownerShare);
                 userInfo[referrerAddr].unirxPlan.totalReward += (amount - ownerShare);
             } else {
                 uint256 ownerShare1 = referrerEntryAmount * 30 / 100;
-                dai.safeTransfer(referrerAddr, referrerEntryAmount - ownerShare1);
+                usdt.safeTransfer(referrerAddr, referrerEntryAmount - ownerShare1);
                 userInfo[referrerAddr].unirxPlan.totalReward += (referrerEntryAmount - ownerShare1);
                 uint256 diff = (amount - referrerEntryAmount);
                 uint256 ownerShare2 = diff * 30 / 100;
-                dai.safeTransfer(feeWallet, ownerShare1 + ownerShare2);
+                usdt.safeTransfer(feeWallet, ownerShare1 + ownerShare2);
                 userInfo[referrerAddr].firstDirectLockAmount += (diff - ownerShare2);
             }
         }
@@ -658,26 +658,26 @@ contract Unity is ERC20, Ownable, Pausable {
 
             if (!referrer.unityPlan.isActive) {
                 uint256 ownerShare = amountToUpgrade * 10 / 100;
-                dai.safeTransfer(feeWallet, ownerShare);
+                usdt.safeTransfer(feeWallet, ownerShare);
                 _pending[referrerAddr][uint8(plan)] += amountToUpgrade - ownerShare;
                 _tryActivate(referrer, plan);
             } else if (referrerEntryAmount >= userEntryAmount) {
                 uint256 ownerShare = amountToUpgrade * 10 / 100;
-                dai.safeTransfer(referrer.userAddress, amountToUpgrade - ownerShare);
-                dai.safeTransfer(feeWallet, ownerShare);
+                usdt.safeTransfer(referrer.userAddress, amountToUpgrade - ownerShare);
+                usdt.safeTransfer(feeWallet, ownerShare);
                 referrer.unityPlan.unlockedLevels += (amountToUpgrade - ownerShare);
             } else {
                 if (userEntryAmount - amountToUpgrade >= referrerEntryAmount) {
                     uint256 ownerShare = amountToUpgrade * 10 / 100;
-                    dai.safeTransfer(feeWallet, ownerShare);
+                    usdt.safeTransfer(feeWallet, ownerShare);
                     referrer.firstDirectLockAmount += (amountToUpgrade - ownerShare);
                 } else {
                     uint256 diff = userEntryAmount - referrerEntryAmount;
                     uint256 amountToSend = amountToUpgrade - diff;
                     uint256 ownerShare1 = amountToSend * 10 / 100;
                     uint256 ownerShare2 = diff * 10 / 100;
-                    dai.safeTransfer(referrer.userAddress, amountToSend - ownerShare1);
-                    dai.safeTransfer(feeWallet, ownerShare1 + ownerShare2);
+                    usdt.safeTransfer(referrer.userAddress, amountToSend - ownerShare1);
+                    usdt.safeTransfer(feeWallet, ownerShare1 + ownerShare2);
                     referrer.unityPlan.unlockedLevels += amountToSend - ownerShare1;
                     referrer.firstDirectLockAmount += (diff - ownerShare2);
                 }
@@ -689,26 +689,26 @@ contract Unity is ERC20, Ownable, Pausable {
 
             if (!referrer.unirxPlan.isActive) {
                 uint256 ownerShare = amountToUpgrade * 30 / 100;
-                dai.safeTransfer(feeWallet, ownerShare);
+                usdt.safeTransfer(feeWallet, ownerShare);
                 _pending[referrerAddr][uint8(plan)] += amountToUpgrade - ownerShare;
                 _tryActivate(referrer, plan);
             } else if (referrerEntryAmount >= userEntryAmount) {
                 uint256 ownerShare = amountToUpgrade * 30 / 100;
-                dai.safeTransfer(referrer.userAddress, amountToUpgrade - ownerShare);
-                dai.safeTransfer(feeWallet, ownerShare);
+                usdt.safeTransfer(referrer.userAddress, amountToUpgrade - ownerShare);
+                usdt.safeTransfer(feeWallet, ownerShare);
                 referrer.unirxPlan.unlockedLevels += (amountToUpgrade - ownerShare);
             } else {
                 if (userEntryAmount - amountToUpgrade >= referrerEntryAmount) {
                     uint256 ownerShare = amountToUpgrade * 30 / 100;
-                    dai.safeTransfer(feeWallet, ownerShare);
+                    usdt.safeTransfer(feeWallet, ownerShare);
                     referrer.firstDirectLockAmount += (amountToUpgrade - ownerShare);
                 } else {
                     uint256 diff = userEntryAmount - referrerEntryAmount;
                     uint256 amountToSend = amountToUpgrade - diff;
                     uint256 ownerShare1 = amountToSend * 30 / 100;
                     uint256 ownerShare2 = diff * 30 / 100;
-                    dai.safeTransfer(referrer.userAddress, amountToSend - ownerShare1);
-                    dai.safeTransfer(feeWallet, ownerShare1 + ownerShare2);
+                    usdt.safeTransfer(referrer.userAddress, amountToSend - ownerShare1);
+                    usdt.safeTransfer(feeWallet, ownerShare1 + ownerShare2);
                     referrer.unirxPlan.unlockedLevels += amountToSend - ownerShare1;
                     referrer.firstDirectLockAmount += (diff - ownerShare2);
                 }
@@ -742,7 +742,7 @@ contract Unity is ERC20, Ownable, Pausable {
             currentReferrerAddr = referrer.referrer;
         }
         if (amount > totalTrasfered) {
-            dai.safeTransfer(feeWallet, amount - totalTrasfered);
+            usdt.safeTransfer(feeWallet, amount - totalTrasfered);
         }
     }
 
@@ -767,13 +767,13 @@ contract Unity is ERC20, Ownable, Pausable {
                     u.stakePlan.credit += toSend + toCredit;
                     u.stakePlan.totalReward += toSend;
                 } else {
-                    dai.safeTransfer(receiver, toSend);
+                    usdt.safeTransfer(receiver, toSend);
                     u.stakePlan.totalReward += toSend;
                     u.stakePlan.credit += toCredit;
                     yieldSoFar[u.userAddress] += toSend;
                 }
             } else {
-                dai.safeTransfer(receiver, toSend);
+                usdt.safeTransfer(receiver, toSend);
             }
         } else {
             _pending[receiver][uint8(plan)] += toSend;
@@ -782,7 +782,7 @@ contract Unity is ERC20, Ownable, Pausable {
         }
 
         if (toLiquify > 0) {
-            daiLiquidity += toLiquify;
+            usdtLiquidity += toLiquify;
         }
 
         if (plan == PlanType.STAKE) {
@@ -810,7 +810,7 @@ contract Unity is ERC20, Ownable, Pausable {
         uint256 kept = _pending[u.userAddress][uint8(plan)];
 
         if (kept < need) return; // still not enough
-        dai.safeTransfer(u.userAddress, need);
+        usdt.safeTransfer(u.userAddress, need);
 
         if (plan == PlanType.UNITY) {
             u.unityPlan.isActive = true;
@@ -878,14 +878,14 @@ contract Unity is ERC20, Ownable, Pausable {
         }
     }
 
-    /// @notice Mints Unity Unity equivalent to the provided dai amount.
-    function _mintUnityEquivalent(address userAddr, uint256 entryDAI, uint256 priceBeforeAction) internal {
-        uint256 unityEquivalent = (entryDAI * PRICE_DECIMALS) / priceBeforeAction;
+    /// @notice Mints Unity Unity equivalent to the provided usdt amount.
+    function _mintUnityEquivalent(address userAddr, uint256 entryUSDT, uint256 priceBeforeAction) internal {
+        uint256 unityEquivalent = (entryUSDT * PRICE_DECIMALS) / priceBeforeAction;
         locks[userAddr].push(Lock({amount: unityEquivalent, releaseTime: block.timestamp + LOCK_DURATION}));
     }
 
-    function _mintUnirxTokens(address userAddr, uint256 entryDAI) internal {
-        unirxToken.mint(userAddr, entryDAI);
+    function _mintUnirxTokens(address userAddr, uint256 entryUSDT) internal {
+        unirxToken.mint(userAddr, entryUSDT);
     }
 
     /**
@@ -962,7 +962,7 @@ contract Unity is ERC20, Ownable, Pausable {
         if (plan == PlanType.UNITY) {
             fee = (upgradeAmount * REGISTRATION_FEE) / DIVIDE;
             amountWithFee += fee;
-            daiLiquidity += fee;
+            usdtLiquidity += fee;
         }
 
         if (amountWithFee > user.firstDirectLockAmount) {
@@ -983,7 +983,7 @@ contract Unity is ERC20, Ownable, Pausable {
                         _mintUnirxTokens(user.userAddress, amountToTransfer - fee);
                     }
                 }
-                dai.safeTransferFrom(user.userAddress, address(this), amountToTransfer);
+                usdt.safeTransferFrom(user.userAddress, address(this), amountToTransfer);
             } else {
                 if (plan == PlanType.UNITY) {
                     user.unityPlan.credit -= diff;
@@ -1042,7 +1042,7 @@ contract Unity is ERC20, Ownable, Pausable {
         uint256 currentPrice = price();
         uint256[] memory stage = new uint256[](4);
         stage[0] = totalUsers;
-        stage[1] = daiLiquidity;
+        stage[1] = usdtLiquidity;
         stage[2] = unitySupply;
         stage[3] = currentPrice;
         return stage;
