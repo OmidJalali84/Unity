@@ -13,11 +13,12 @@ contract HandlerReferral is Test {
     address businessWallet = address(2);
     address daiHolder = address(4);
     address supportWallet = address(3);
+    address feeWallet = address(100);
 
     constructor() {
         dai = new DAI(daiHolder, type(uint256).max);
 
-        frv = new Unity(businessWallet, address(dai), supportWallet);
+        frv = new Unity(businessWallet, address(dai), supportWallet, feeWallet);
 
         vm.startPrank(daiHolder);
         dai.approve(address(frv), type(uint256).max);

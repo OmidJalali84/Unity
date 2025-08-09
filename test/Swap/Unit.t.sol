@@ -11,13 +11,14 @@ contract FravashiUnit is Test {
     DAI dai;
     address defi;
 
-    uint256 ENTR_AMOUNT = 150e18;
-    uint256 FUND_AMOUNT = 10000e18;
+    uint256 ENTR_AMOUNT = 150e6;
+    uint256 FUND_AMOUNT = 10000e6;
 
     address owner = address(1);
     address businessWallet = address(2);
     address supportWallet = address(3);
     address daiHolder = address(4);
+    address feeWallet = address(100);
 
     address user1 = address(5);
     address user2 = address(6);
@@ -27,15 +28,15 @@ contract FravashiUnit is Test {
     function setUp() public {
         dai = new DAI(daiHolder, 1e50);
 
-        fundDAI(businessWallet, 50e18);
+        fundDAI(businessWallet, 50e6);
 
-        frv = new Unity(businessWallet, address(dai), supportWallet);
+        frv = new Unity(businessWallet, address(dai), supportWallet, feeWallet);
         vm.prank(daiHolder);
         dai.approve(address(frv), type(uint256).max);
 
         vm.startPrank(businessWallet);
         dai.approve(address(frv), 10e30);
-        frv.addLiquidity(50e18);
+        frv.addLiquidity(50e6);
         vm.stopPrank();
     }
 
@@ -75,7 +76,7 @@ contract FravashiUnit is Test {
 
         frv.getUser(user1);
         vm.expectRevert("Only users in the UNITY plan can swap");
-        frv.swap(user1, false, 1e18);
+        frv.swap(user1, false, 1e6);
         vm.stopPrank();
 
         register(user1);
@@ -95,45 +96,45 @@ contract FravashiUnit is Test {
         fundDAI(user2);
         vm.startPrank(user2);
         dai.approve(address(frv), FUND_AMOUNT);
-        frv.swap(user2, false, 1e18);
+        frv.swap(user2, false, 1e6);
     }
 
     function testSwapTokens() public {
         vm.assertEq(frv.price(), 1e14);
         register(user1);
         vm.assertEq(frv.balanceOf(user1), 0);
-        vm.assertEq(frv.price(), 1e14);
-        vm.assertEq(frv.daiLiquidity(), 50e18 + ((ENTR_AMOUNT * 5) / 100));
-        vm.assertEq(frv.totalSupply(), 0);
-        vm.assertEq(frv.lockedAmount(user1), (ENTR_AMOUNT * 1e18) / 1e14);
+        vm.assertEq(frv.price(), 115e12);
+        vm.assertEq(frv.usdtLiquidity(), 50e6 + ((ENTR_AMOUNT * 5) / 100));
+        vm.assertEq(frv.totalSupply(), 500000e18);
+        vm.assertApproxEqAbs(frv.lockedAmount(user1), (ENTR_AMOUNT * 1e18 * 1e12) / 1e14, 1e12);
 
         fundDAI(user1);
         uint256 balance1 = dai.balanceOf(user1);
         vm.startPrank(user1);
         dai.approve(address(frv), 1e50);
-        frv.swap(user1, false, 1000e18);
+        frv.swap(user1, false, 1000e6);
         vm.stopPrank();
-        uint256 expectedDaiLiq = ((ENTR_AMOUNT * 5) / 100) + 1000e18 + 50e18 + 50e18;
-        uint256 expectedFrvLiq = 1000e18 * 1e4;
-        uint256 expectedPrice = (expectedDaiLiq * 1e18) / expectedFrvLiq;
+        uint256 expectedDaiLiq = ((ENTR_AMOUNT * 5) / 100) + 1000e6 + 50e6 + 50e6;
+        uint256 expectedFrvLiq = 1000e22 + 500000e18 * 1e18 / uint256(115e12);
+        uint256 expectedPrice = (expectedDaiLiq * 1e18 * 1e12) / expectedFrvLiq;
         uint256 balance2 = dai.balanceOf(user1);
-        vm.assertEq(frv.daiLiquidity(), expectedDaiLiq);
-        vm.assertEq(frv.totalSupply(), expectedFrvLiq);
+        vm.assertEq(frv.usdtLiquidity(), expectedDaiLiq);
+        vm.assertApproxEqAbs(frv.totalSupply(), expectedFrvLiq, 1e13);
         vm.assertEq(frv.price(), expectedPrice);
         vm.assertEq(frv.balanceOf(user1), expectedFrvLiq);
-        vm.assertEq(balance1 - balance2, 1050e18);
+        vm.assertEq(balance1 - balance2, 1050e6);
 
-        register(user2, 100e18);
+        register(user2, 100e6);
         vm.assertEq(frv.balanceOf(user2), 0);
-        vm.assertEq(frv.lockedAmount(user2), (100e18 * 1e18) / expectedPrice);
-        uint256 expectedDaiLiq2 = expectedDaiLiq + 5e18 + 1e18;
+        vm.assertEq(frv.lockedAmount(user2), (100e6 * 1e18 * 1e12) / expectedPrice);
+        uint256 expectedDaiLiq2 = expectedDaiLiq + 5e6 + 1e6;
         uint256 expectedFrvLiq2 = expectedFrvLiq;
         uint256 expectedPrice2 = (expectedDaiLiq2 * 1e18) / expectedFrvLiq2;
-        vm.assertEq(frv.daiLiquidity(), expectedDaiLiq2);
+        vm.assertEq(frv.usdtLiquidity(), expectedDaiLiq2);
         vm.assertEq(frv.totalSupply(), expectedFrvLiq2);
         vm.assertEq(frv.price(), expectedPrice2);
 
-        uint256 daiEquivalent = ((frv.balanceOf(user1)) * expectedPrice2) / 1e18;
+        uint256 daiEquivalent = ((frv.balanceOf(user1)) * expectedPrice2) / 1e6;
         uint256 balance3 = dai.balanceOf(user1);
         uint256 expectedFrvLiq3 = expectedFrvLiq2 - frv.balanceOf(user1);
 
@@ -148,7 +149,7 @@ contract FravashiUnit is Test {
         uint256 expectedDaiLiq3 = expectedDaiLiq2 - daiEquivalent + ((daiEquivalent * 2) / 100);
         uint256 expectedPrice3 = 1e14;
 
-        vm.assertEq(frv.daiLiquidity(), expectedDaiLiq3);
+        vm.assertEq(frv.usdtLiquidity(), expectedDaiLiq3);
         vm.assertEq(frv.totalSupply(), expectedFrvLiq3);
         vm.assertEq(frv.price(), expectedPrice3);
     }
@@ -158,7 +159,7 @@ contract FravashiUnit is Test {
 
         register(user1);
         register(user2);
-        register(user3, 500e18);
+        register(user3, 500e6);
 
         fundDAI(user1);
 

@@ -4,9 +4,8 @@ pragma solidity 0.8.22;
 import {ERC20, IERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {UnirxToken} from "./UnirxToken.sol";
+import {Unirx} from "./UnirxToken.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
-import {console} from "forge-std/console.sol";
 
 contract Unity is ERC20, Ownable, Pausable {
     using SafeERC20 for IERC20;
@@ -78,7 +77,7 @@ contract Unity is ERC20, Ownable, Pausable {
     // =============================================================
 
     IERC20 public immutable usdt;
-    UnirxToken public immutable unirxToken;
+    Unirx public immutable unirxToken;
 
     uint256 public constant LOCK_DURATION = 365 days;
     uint256 public constant TRANSFER_FEE = 1;
@@ -88,7 +87,7 @@ contract Unity is ERC20, Ownable, Pausable {
     uint256 public constant DIVIDE = 100;
     bool public swapOpenForAll;
 
-    uint256 public constant PRICE_DECIMALS = 1e6;
+    uint256 public constant PRICE_DECIMALS = 1e18;
     uint256 public usdtLiquidity;
 
     uint256 public LEVEL1_ENTRANCE = 1e6;
@@ -185,7 +184,7 @@ contract Unity is ERC20, Ownable, Pausable {
         Ownable(_initialOwner)
     {
         usdt = IERC20(_usdtAddress);
-        unirxToken = new UnirxToken();
+        unirxToken = new Unirx();
         supportiveWallet = _supportiveWallet;
         feeWallet = _feeWallet;
 
@@ -207,6 +206,9 @@ contract Unity is ERC20, Ownable, Pausable {
         startingDate = block.timestamp;
         totalUsers++;
         userAddresses.push(_initialOwner);
+        _mintUnityEquivalent(_initialOwner, 50000e6, price());
+        _mintUnirxTokens(_initialOwner, 1000e6);
+        _mint(_initialOwner, 500_000e18);
     }
 
     // =============================================================
@@ -248,6 +250,16 @@ contract Unity is ERC20, Ownable, Pausable {
         LEVEL1_ENTRANCE_STAKE = newEntrance;
     }
 
+    /// @notice Changes stake wallet
+    function changeStakeWallet(address newStakeWallet) external onlyOwner {
+        supportiveWallet = newStakeWallet;
+    }
+    /// @notice Changes stake wallet
+
+    function changeFeeWallet(address newFeeWallet) external onlyOwner {
+        feeWallet = newFeeWallet;
+    }
+
     /// @notice Main swap function: swaps between Unity tokens and usdt.
     /// @param receiver The address receiving the swapped tokens.
     /// @param isUnitytoUSDT If true, swaps Unity for usdt; otherwise swaps usdt for Unity.
@@ -262,7 +274,7 @@ contract Unity is ERC20, Ownable, Pausable {
 
     /// @notice Internal function to swap Unity tokens for usdt.
     function _swapUnityForUSDT(address receiver, uint256 unityAmount) internal {
-        uint256 usdtAmount = (unityAmount * price()) / PRICE_DECIMALS;
+        uint256 usdtAmount = (unityAmount * price()) / PRICE_DECIMALS / 1e12;
         uint256 fee = _calculateSwapFee(usdtAmount, false);
         require(usdtAmount > fee, "Invalid output. Increase input amount");
         _burn(msg.sender, unityAmount);
@@ -295,7 +307,7 @@ contract Unity is ERC20, Ownable, Pausable {
         if (totalSupply() == 0) {
             return PRICE_DECIMALS / 10000;
         }
-        return (usdtLiquidity * PRICE_DECIMALS) / totalSupply();
+        return (usdtLiquidity * PRICE_DECIMALS * 1e12) / totalSupply();
     }
 
     // =============================================================
@@ -776,7 +788,7 @@ contract Unity is ERC20, Ownable, Pausable {
                 usdt.safeTransfer(receiver, toSend);
             }
         } else {
-            _pending[receiver][uint8(plan)] += toSend;
+            _pending[receiver][uint8(plan)] += toSend + toCredit;
             // try to switch the plan on if threshold reached
             _tryActivate(u, plan);
         }
@@ -880,12 +892,12 @@ contract Unity is ERC20, Ownable, Pausable {
 
     /// @notice Mints Unity Unity equivalent to the provided usdt amount.
     function _mintUnityEquivalent(address userAddr, uint256 entryUSDT, uint256 priceBeforeAction) internal {
-        uint256 unityEquivalent = (entryUSDT * PRICE_DECIMALS) / priceBeforeAction;
+        uint256 unityEquivalent = (entryUSDT * PRICE_DECIMALS * 1e12) / priceBeforeAction;
         locks[userAddr].push(Lock({amount: unityEquivalent, releaseTime: block.timestamp + LOCK_DURATION}));
     }
 
     function _mintUnirxTokens(address userAddr, uint256 entryUSDT) internal {
-        unirxToken.mint(userAddr, entryUSDT);
+        unirxToken.mint(userAddr, entryUSDT * 1e12);
     }
 
     /**
